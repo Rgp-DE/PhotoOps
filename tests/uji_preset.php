@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji3b_sesi');
+require __DIR__ . '/tanggal_uji.php';
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.

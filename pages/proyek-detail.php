@@ -28,20 +28,46 @@ if (is_post()) {
 
     if ($aksi === 'tambah_anggota') {
         wajib_boleh('anggota.kelola');
-        $calon_id = input('pengguna_id');
-        $calon = preg_match('/^\d{1,9}$/', $calon_id) ? cari_pengguna((int) $calon_id) : null;
-        $hasil = $calon ? tambah_kru($pid, (int) $calon['id']) : 'calon_tidak_sah';
+        // Modal multi-select mengirim pengguna_id[]; satu nilai pengguna_id tetap diterima. Semua ID divalidasi dulu,
+        // lalu ditambahkan dalam satu transaksi (tambah_kru_banyak): gagal satu = tidak ada yang tersimpan.
+        $kiriman = $_POST['pengguna_id'] ?? [];
+        $kiriman = is_array($kiriman) ? array_values($kiriman) : [$kiriman];
+        $ids = [];
+        $sah = count($kiriman) <= 100;
+        foreach ($kiriman as $nilai) {
+            if (!is_string($nilai) || !preg_match('/^\d{1,9}$/', $nilai) || !cari_pengguna((int) $nilai)) {
+                $sah = false;
+                break;
+            }
+            $ids[] = (int) $nilai;
+        }
+        $galat_awal = '';
+        if (!$sah) {
+            $galat_awal = 'Pilihan anggota tidak valid. Muat ulang halaman lalu pilih lagi dari daftar User/Kru yang aktif.';
+        } elseif (!$ids) {
+            $galat_awal = 'Pilih minimal satu anggota.';
+        } elseif (count(array_unique($ids)) !== count($ids)) {
+            $galat_awal = 'Anggota yang sama terkirim lebih dari sekali. Pilih ulang anggota.';
+        }
+        $pilihan_lama = ['pengguna_id' => array_map('strval', array_values(array_unique($ids)))];
+        if ($galat_awal !== '') {
+            simpan_form('dialog-anggota', $pilihan_lama, ['pengguna_id' => $galat_awal]);
+            muat_ulang();
+        }
+        $hasil = tambah_kru_banyak($pid, $ids);
+        $nama_galat = nama_pengguna($hasil['pengguna_id']);
         $galat = [
-            'calon_tidak_sah' => 'Pilih User/Kru yang aktif.',
-            'pic' => ($calon['nama'] ?? '') . ' adalah PIC proyek ini.',
-            'sudah_ada' => ($calon['nama'] ?? '') . ' sudah ada di tim.',
+            'calon_tidak_sah' => $nama_galat . ' bukan User/Kru yang aktif. Tidak ada anggota yang ditambahkan.',
+            'pic' => $nama_galat . ' adalah PIC proyek ini. Tidak ada anggota yang ditambahkan.',
+            'sudah_ada' => $nama_galat . ' sudah ada di tim. Tidak ada anggota yang ditambahkan.',
         ];
-        if (isset($galat[$hasil])) {
-            simpan_form('dialog-anggota', [], ['pengguna_id' => $galat[$hasil]]);
-        } elseif ($hasil === 'proyek_tutup') {
+        if (isset($galat[$hasil['status']])) {
+            simpan_form('dialog-anggota', $pilihan_lama, ['pengguna_id' => $galat[$hasil['status']]]);
+        } elseif ($hasil['status'] === 'proyek_tutup') {
             flash('error', 'Proyek ' . $proyek['kode'] . ' sudah ditutup. Tim tidak bisa diubah lagi.');
-        } elseif ($hasil === 'ok') {
-            flash('sukses', $calon['nama'] . ' ditambahkan ke tim.');
+        } elseif ($hasil['status'] === 'ok') {
+            $n = count($hasil['nama']);
+            flash('sukses', $n === 1 ? $hasil['nama'][0] . ' ditambahkan ke tim.' : $n . ' anggota ditambahkan ke tim: ' . implode(', ', $hasil['nama']) . '.');
         }
         muat_ulang();
     }

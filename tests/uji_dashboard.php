@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
 
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_ujidb_sesi');
+require __DIR__ . '/tanggal_uji.php';
 
 if (($argv[1] ?? '') === '--permintaan') {
     $r = json_decode(stream_get_contents(STDIN), true);
@@ -77,16 +78,12 @@ if ($pdo->query('SELECT current_database()')->fetchColumn() !== $k['dbname']) {
     echo "[BERHENTI] Koneksi bukan ke {$k['dbname']}.\n";
     exit(1);
 }
-// Tanggal aplikasi di development/uji = tanggal data contoh (includes/konfigurasi.php), kecuali PHOTOOPS_TANGGAL_DEMO diisi.
-if (getenv('PHOTOOPS_TANGGAL_DEMO') || getenv('PHOTOOPS_ENV') === 'production') {
-    echo "[BERHENTI] Jalankan uji tanpa PHOTOOPS_TANGGAL_DEMO dan bukan mode produksi (tanggal harus deterministik).\n";
+// Tanggal aplikasi uji = TANGGAL_UJI, diaktifkan eksplisit lewat PHOTOOPS_TANGGAL_DEMO (tests/tanggal_uji.php).
+if (getenv('PHOTOOPS_ENV') === 'production' || getenv('PHOTOOPS_TANGGAL_DEMO') !== TANGGAL_UJI) {
+    echo "[BERHENTI] Jalankan uji bukan dalam mode produksi, dengan tanggal uji deterministik " . TANGGAL_UJI . ".\n";
     exit(1);
 }
-if (!preg_match("/const TANGGAL_DEMO_LOKAL = '([0-9-]+)'/", (string) file_get_contents(AKAR_UJI . '/includes/konfigurasi.php'), $m)) {
-    echo "[BERHENTI] TANGGAL_DEMO_LOKAL tidak ditemukan di includes/konfigurasi.php.\n";
-    exit(1);
-}
-define('HARI', $m[1]);
+define('HARI', TANGGAL_UJI);
 
 function satu(string $sql, array $p = [])
 {
@@ -140,6 +137,7 @@ function cek(string $nama, bool $hasil, string $info = ''): void
 
 function minta(string $sid, ?int $user, string $halaman, array $get = [], ?array $post = null, $csrf = true): array
 {
+    $post = form_jadwal($post);
     $perintah = [PHP_BINARY, __FILE__, '--permintaan'];
     $proses = proc_open($perintah, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipa, AKAR_UJI, getenv());
     fwrite($pipa[0], json_encode(['sid' => $sid, 'user_id' => $user, 'halaman' => $halaman, 'get' => $get, 'post' => $post, 'csrf' => $csrf]));

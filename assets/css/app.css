@@ -1579,6 +1579,110 @@ fieldset.bidang legend {
   color: var(--muted);
 }
 
+/* Modal Tambah anggota tim: daftar centang yang bisa digulir, pencarian menyembunyikan baris (pilihan tetap tersimpan). */
+.pilih-anggota {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pilih-anggota-kepala {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.pilih-anggota-kepala .redup {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.daftar-pilih-anggota {
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Garis pemisah hanya di antara baris yang tampil (baris tersembunyi pencarian tidak meninggalkan garis ganda). */
+.ceklist.daftar-pilih-anggota > li + li {
+  border-top: 0;
+}
+
+.daftar-pilih-anggota > li:not([hidden]) ~ li:not([hidden]) {
+  border-top: 1px solid var(--line-2);
+}
+
+.pilih-anggota-kosong {
+  padding: 12px 4px;
+}
+
+/* Nilai read-only di form (mis. batas persiapan otomatis): ukuran sama dengan input, tampak tidak bisa diketik. */
+/* Jadwal proyek: date picker native + jam 24 jam tersegmentasi (HH : MM) berdampingan. */
+.input-waktu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 8px;
+}
+
+/* Satu kotak seperti input lain; segmen HH dan MM tanpa border, separator ':' permanen. */
+.input-jam {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--sentuh);
+  padding: 0 8px;
+  border: 1px solid var(--field);
+  border-radius: var(--radius-tombol);
+  background: var(--surface);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+
+.input-jam:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.input-jam:has([aria-invalid="true"]) {
+  border-color: var(--merah-tombol);
+}
+
+.bidang .input-jam input {
+  width: 3.2ch;
+  min-height: 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+}
+
+.bidang .input-jam input:focus-visible {
+  outline: none;
+  background: var(--surface-2);
+}
+
+.input-jam-pemisah {
+  color: var(--muted);
+}
+
+.nilai-baca {
+  min-height: var(--sentuh);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-tombol);
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
 .bidang select option:disabled {
   color: var(--muted);
 }

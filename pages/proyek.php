@@ -31,7 +31,7 @@ $milik_user = $pengguna['peran'] === 'us';
 $halaman = ['menu' => 'proyek', 'bagian' => 'Operasional', 'judul' => $milik_user ? 'Proyek Saya' : 'Proyek & Acara'];
 require ROOT . '/includes/layout_head.php';
 
-$aksi = boleh('proyek.kelola') ? tombol_modal('dialog-proyek', 'Proyek baru', ['_judul' => 'Proyek baru'], 'plus') : '';
+$aksi = boleh('proyek.kelola') ? tombol_modal('dialog-proyek', 'Proyek baru', ['_judul' => 'Proyek baru', '_mulai_tersimpan' => '', '_deadline_tersimpan' => ''], 'plus') : '';
 judul_halaman(
     $milik_user ? 'Proyek Saya' : 'Proyek & Acara',
     $milik_user ? 'Proyek tempat Anda ditugaskan sebagai PIC atau kru.' : 'Jadwal acara, klien, PIC, dan kesiapan barang tiap proyek.',
