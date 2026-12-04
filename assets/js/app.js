@@ -337,6 +337,48 @@
     });
   }
 
+  // Dropdown model perlengkapan (form kebutuhan) bergantung pada kategori. Daftar model per kategori dikirim server sekali
+  // (data-model, JSON {kategori_id: [model, ...]}); opsinya disusun ulang di sini setiap kategori berubah, tanpa reload.
+  // Tanpa kategori: nonaktif. Selalu ada opsi "Model bebas" (nilai kosong). Model tersimpan yang tidak ada di inventaris
+  // (data-awal) tetap ditawarkan selama kategorinya masih kategori awal (data-awal-kategori), agar data lama tidak hilang.
+  // Model terpilih yang tidak cocok dengan kategori baru dikembalikan ke Model bebas.
+  function susunModel(pilih, nilai) {
+    var kategori = pilih.form ? pilih.form.elements[pilih.getAttribute('data-model-kategori')] : null;
+    var kat = kategori ? kategori.value : '';
+    var daftar = {};
+    try {
+      daftar = JSON.parse(pilih.getAttribute('data-model') || '{}') || {};
+    } catch (galat) {
+      daftar = {};
+    }
+    var model = kat && Array.isArray(daftar[kat]) ? daftar[kat].slice() : [];
+    var awal = pilih.getAttribute('data-awal') || '';
+    var opsi = [];
+    if (!kat) {
+      opsi.push(['', 'Pilih kategori terlebih dahulu']);
+    } else {
+      opsi.push(['', 'Model bebas']);
+      model.forEach(function (m) {
+        opsi.push([m, m]);
+      });
+      if (awal && kat === (pilih.getAttribute('data-awal-kategori') || '') && model.indexOf(awal) === -1) {
+        opsi.push([awal, awal + ' (di luar inventaris)']);
+      }
+    }
+    pilih.textContent = '';
+    opsi.forEach(function (o) {
+      var el = document.createElement('option');
+      el.value = o[0];
+      el.textContent = o[1];
+      pilih.appendChild(el);
+    });
+    var ada = opsi.some(function (o) {
+      return o[0] === nilai;
+    });
+    pilih.value = ada ? nilai : '';
+    pilih.disabled = !kat;
+  }
+
   function isiForm(dialog, data) {
     var form = dialog.querySelector('form');
     if (!form) {
@@ -348,6 +390,11 @@
       }
       var nama = el.name.replace(/\[\]$/, '');
       var ada = Object.prototype.hasOwnProperty.call(data, nama);
+      // Model perlengkapan: opsinya baru disusun sesudah kategori terisi (di bawah); nilai yang dimuat dicatat sebagai nilai awal.
+      if (el.hasAttribute('data-model')) {
+        el.setAttribute('data-awal', ada && data[nama] !== null ? String(data[nama]) : '');
+        return;
+      }
       // Field hidden dipertahankan bila tidak ada di data, kecuali nilai jam tersegmentasi (data-jam): dikosongkan untuk
       // Proyek baru agar jam proyek yang terakhir diubah tidak terbawa.
       if (el.type === 'hidden' && !ada && nama !== 'id' && !el.hasAttribute('data-jam')) {
@@ -360,6 +407,11 @@
       } else {
         el.value = nilai === null ? '' : String(nilai);
       }
+    });
+    form.querySelectorAll('[data-model]').forEach(function (pilih) {
+      var kategori = form.elements[pilih.getAttribute('data-model-kategori')];
+      pilih.setAttribute('data-awal-kategori', kategori ? kategori.value : '');
+      susunModel(pilih, pilih.getAttribute('data-awal'));
     });
     dialog.querySelectorAll('.galat').forEach(function (el) {
       el.remove();
@@ -518,6 +570,51 @@
   });
 
   // Klik pada kotak jam di luar segmen (separator, tepi) memfokuskan segmen jam, atau menit bila jam sudah dua digit.
+  // Barang eksternal per proyek (FIX-04): kelompok proyek dibuka/ditutup lewat tombol kepala (aria-expanded + hidden).
+  // Status awal dirender server (kelompok tujuan ?proyek=... terbuka). Tautan dan tombol aksi berada di luar tombol ini.
+  function aturKelompok(tombol, buka) {
+    var isi = document.getElementById(tombol.getAttribute('aria-controls'));
+    if (!isi) {
+      return;
+    }
+    tombol.setAttribute('aria-expanded', buka ? 'true' : 'false');
+    isi.hidden = !buka;
+  }
+
+  // Anchor ke barang (#alokasi-...) atau kelompok (#eks-proyek-...): buka kelompoknya bila tertutup, lalu gulir ke sana.
+  // Tanpa anchor, kelompok tujuan (data-eks-tujuan) yang digulir ke layar.
+  function tujuKelompok() {
+    var sasaran = null;
+    if (location.hash.length > 1) {
+      try {
+        sasaran = document.querySelector(location.hash);
+      } catch (galat) {
+        sasaran = null;
+      }
+    }
+    if (!sasaran || !sasaran.closest('[data-eks-proyek]')) {
+      sasaran = document.querySelector('[data-eks-tujuan]');
+    }
+    var kelompok = sasaran ? sasaran.closest('[data-eks-proyek]') : null;
+    if (!kelompok) {
+      return;
+    }
+    var tombol = kelompok.querySelector('[data-eks-toggle]');
+    if (tombol && tombol.getAttribute('aria-expanded') !== 'true') {
+      aturKelompok(tombol, true);
+    }
+    sasaran.scrollIntoView({ block: sasaran === kelompok ? 'start' : 'center' });
+  }
+
+  document.addEventListener('click', function (ev) {
+    var tombol = ev.target.closest && ev.target.closest('[data-eks-toggle]');
+    if (tombol) {
+      aturKelompok(tombol, tombol.getAttribute('aria-expanded') !== 'true');
+    }
+  });
+
+  window.addEventListener('hashchange', tujuKelompok);
+
   document.addEventListener('click', function (ev) {
     var kotak = ev.target.closest && ev.target.closest('.input-jam');
     if (kotak && !ev.target.hasAttribute('data-segmen-jam')) {
@@ -557,6 +654,11 @@
     }
     if (el.hasAttribute('data-jadwal-mulai') && el.form) {
       aturBatasJadwal(el.form);
+    }
+    if (el.form && el.name) {
+      el.form.querySelectorAll('[data-model-kategori="' + el.name + '"]').forEach(function (pilih) {
+        susunModel(pilih, pilih.value);
+      });
     }
     if (el.hasAttribute('data-kirim-otomatis') && el.form) {
       el.form.submit();
@@ -615,6 +717,7 @@
   });
 
   perbaruiSaat(document);
+  tujuKelompok();
 
   var modalAwal = body.getAttribute('data-modal-awal');
   if (modalAwal) {

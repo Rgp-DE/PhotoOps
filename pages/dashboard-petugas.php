@@ -63,7 +63,7 @@ judul_halaman('Halo, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang')
 <ul class="daftar">
 <?php foreach ($tugas['rental'] as $r): ?>
 <li>
-<a class="daftar-baris daftar-tautan" href="<?= e(url('pages/perlengkapan.php?tab=eksternal')) ?>">
+<a class="daftar-baris daftar-tautan" href="<?= e(url('pages/perlengkapan.php?tab=eksternal&proyek=' . (int) $r['alokasi']['proyek_id'] . '#alokasi-' . (int) $r['alokasi']['id'])) ?>">
 <span class="ikon-bulat ikon-kuning"><?= ikon('truck', 16) ?></span>
 <span class="daftar-utama">
 <span class="daftar-judul"><?= e($r['tindakan']) ?>: <?= e($r['alokasi']['nama_barang']) ?><?= jumlah_alokasi($r['alokasi']) > 1 ? ' × ' . jumlah_alokasi($r['alokasi']) : '' ?></span>

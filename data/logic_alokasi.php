@@ -142,8 +142,28 @@ function alokasi_punya_serah_db(int $alokasi_id): bool
 // Kebutuhan
 // ---------------------------------------------------------------------------------------------
 
+// Tampilan kartu kebutuhan: judul = model acuan, keterangan = kategori. Tanpa model (atau model historis yang sama dengan
+// nama kategorinya) judul = kategori dan keterangan "Model bebas", sehingga judul tidak pernah kosong dan kategori tidak tampil dua kali.
+function model_kebutuhan(array $k): string
+{
+    return $k['acuan'] !== '' && mb_strtolower($k['acuan']) !== mb_strtolower(nama_kategori($k['kategori_id'])) ? $k['acuan'] : '';
+}
+
+function judul_kebutuhan(array $k): string
+{
+    return model_kebutuhan($k) !== '' ? $k['acuan'] : nama_kategori($k['kategori_id']);
+}
+
+function keterangan_kebutuhan(array $k): string
+{
+    return model_kebutuhan($k) !== '' ? nama_kategori($k['kategori_id']) : 'Model bebas';
+}
+
 // Tambah ($id = 0) atau ubah kebutuhan. Aturan yang sudah divalidasi di form dicek ulang di dalam kunci proyek.
-// Hasil: ['status' => ok | proyek_tutup | tidak_ada | kategori_terkunci | kurang_dari_terisi, 'terisi' => ..., 'lama' => ...].
+// $isi: acuan, kategori_id, jumlah. Kolom nama (NOT NULL) tidak diambil dari client: diisi server dari model acuan, atau nama
+// kategori bila Model bebas. Saat ubah, nama lama (termasuk nama historis) dipertahankan selama model dan kategori tidak berubah.
+// Hasil: ['status' => ok | proyek_tutup | tidak_ada | kategori_tidak_ada | kategori_terkunci | kurang_dari_terisi,
+//         'nama' => ..., 'terisi' => ..., 'lama' => ...].
 function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
 {
     $hasil = sql_transaksi(function () use ($proyek_id, $id, $isi) {
@@ -154,11 +174,17 @@ function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
         if (persiapan_dikonfirmasi_db($proyek_id)) {
             return ['status' => 'persiapan_terkunci'];
         }
+        $kategori = sql_satu('SELECT nama FROM kategori_perlengkapan WHERE id = :id', ['id' => $isi['kategori_id']]);
+        if (!$kategori) {
+            return ['status' => 'kategori_tidak_ada'];
+        }
+        $param = ['acuan' => $isi['acuan'], 'kategori_id' => $isi['kategori_id'], 'jumlah' => $isi['jumlah'],
+            'nama' => $isi['acuan'] !== '' ? $isi['acuan'] : $kategori['nama']];
         if (!$id) {
             sql_jalankan('INSERT INTO kebutuhan_proyek (proyek_id, nama, acuan, kategori_id, jumlah)
-                          VALUES (:proyek_id, :nama, :acuan, :kategori_id, :jumlah)', $isi + ['proyek_id' => $proyek_id]);
-            catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $isi['nama'] . ' × ' . $isi['jumlah'] . ' ditambahkan');
-            return ['status' => 'ok'];
+                          VALUES (:proyek_id, :nama, :acuan, :kategori_id, :jumlah)', $param + ['proyek_id' => $proyek_id]);
+            catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $param['nama'] . ' × ' . $param['jumlah'] . ' ditambahkan');
+            return ['status' => 'ok', 'nama' => $param['nama']];
         }
         $lama = sql_satu('SELECT nama, acuan, kategori_id, jumlah FROM kebutuhan_proyek WHERE id = :id AND proyek_id = :proyek_id FOR UPDATE',
             ['id' => $id, 'proyek_id' => $proyek_id]);
@@ -172,10 +198,13 @@ function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
         if ($isi['jumlah'] < $terisi) {
             return ['status' => 'kurang_dari_terisi', 'terisi' => $terisi];
         }
+        if ($lama['acuan'] === $param['acuan'] && (int) $lama['kategori_id'] === $param['kategori_id']) {
+            $param['nama'] = $lama['nama'];
+        }
         sql_jalankan('UPDATE kebutuhan_proyek SET nama = :nama, acuan = :acuan, kategori_id = :kategori_id, jumlah = :jumlah WHERE id = :id',
-            $isi + ['id' => $id]);
-        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $isi['nama'] . ' diperbarui', (string) $lama['jumlah'], (string) $isi['jumlah']);
-        return ['status' => 'ok', 'lama' => $lama];
+            $param + ['id' => $id]);
+        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $param['nama'] . ' diperbarui', (string) $lama['jumlah'], (string) $param['jumlah']);
+        return ['status' => 'ok', 'nama' => $param['nama'], 'lama' => $lama];
     });
     if ($hasil['status'] === 'ok') {
         muat_ulang_alokasi();

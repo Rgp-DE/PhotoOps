@@ -113,7 +113,7 @@ function masalah_operasional(): array
                         $detail . '&tab=kebutuhan', $mulai);
                 } elseif (empty($a['diterima_pada']) && $mulai <= $dekat) {
                     $catat($acara_segera || $persiapan['lewat'], 'truck', 'Rental belum diterima dari vendor', $a['nama_barang'] . ' · ' . $a['vendor'] . ' · ' . $proyek['kode']
-                        . ' mulai ' . tgl($proyek['mulai'], 'singkat'), 'pages/perlengkapan.php?tab=eksternal', $mulai);
+                        . ' mulai ' . tgl($proyek['mulai'], 'singkat'), 'pages/perlengkapan.php?tab=eksternal&proyek=' . $pid . '#alokasi-' . (int) $a['id'], $mulai);
                 }
                 continue;
             }
@@ -182,7 +182,7 @@ function tugas_petugas(): array
         if ($a['status'] === 'Direncanakan' && $proyek && proyek_aktif($proyek)) {
             $tindakan = 'Menunggu konfirmasi vendor';
         } elseif (!$info['diterima'] && $proyek && proyek_aktif($proyek)) {
-            $tindakan = 'Catat penerimaan dari vendor';
+            $tindakan = 'Catat barang sewa dari vendor';
         } elseif ($info['diterima'] && !sedang_keluar($a) && (isset($serah['kembali']) || !$proyek || !proyek_aktif($proyek))) {
             $tindakan = 'Kembalikan ke vendor';
         } else {

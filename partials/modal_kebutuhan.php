@@ -5,40 +5,46 @@ $opsi_preset = [];
 foreach (semua_preset() as $preset_opsi) {
     $opsi_preset[$preset_opsi['id']] = $preset_opsi['nama'] . ' · ' . count(item_preset($preset_opsi['id'])) . ' item';
 }
+// Model perlengkapan = nama model unit Studio aktif per kategori (model_per_kategori(), DISTINCT). Daftarnya dikirim sekali
+// sebagai JSON (data-model); assets/js/app.js (susunModel) menyaring opsi sesuai kategori tanpa reload. Opsi awal di bawah
+// dirender server untuk kategori yang sedang terisi (form dibuka ulang sesudah galat validasi).
+// Model historis/di luar inventaris yang tersimpan (data-awal + data-awal-kategori) tetap jadi opsi selama kategorinya sama,
+// sehingga tidak hilang saat form ubah dibuka atau disimpan tanpa diganti.
+$model_kategori = model_per_kategori();
+$kategori_form = lama('kategori_id');
+$acuan_form = lama('acuan');
+$opsi_model = [];
+foreach ($model_kategori[(int) $kategori_form] ?? [] as $model) {
+    $opsi_model[$model] = $model;
+}
+if ($acuan_form !== '' && !isset($opsi_model[$acuan_form])) {
+    $opsi_model[$acuan_form] = $acuan_form . ' (di luar inventaris)';
+}
 ?>
 <?= dialog_buka('dialog-kebutuhan', lama('id') !== '' ? 'Ubah kebutuhan' : 'Tambah kebutuhan', 'Barang yang dibutuhkan proyek, sebelum dialokasikan.') ?>
 <input type="hidden" name="aksi" value="simpan_kebutuhan">
 <input type="hidden" name="id" value="<?= e(lama('id')) ?>">
 <div class="bidang">
-<label for="kebutuhan-nama">Nama kebutuhan</label>
-<input id="kebutuhan-nama" name="nama" type="text" maxlength="60" value="<?= e(lama('nama')) ?>" placeholder="Contoh: Kamera Mirrorless"<?= attr_galat('nama') ?>>
-<?= pesan_galat('nama') ?>
-</div>
-<div class="baris-bidang">
-<div class="bidang">
 <label for="kebutuhan-kategori">Kategori</label>
 <select id="kebutuhan-kategori" name="kategori_id"<?= attr_galat('kategori_id') ?>>
-<?= opsi(opsi_kategori(), lama('kategori_id'), 'Pilih kategori') ?>
+<?= opsi(opsi_kategori(), $kategori_form, 'Pilih kategori') ?>
 </select>
 <?= pesan_galat('kategori_id') ?>
+</div>
+<div class="bidang">
+<label for="kebutuhan-acuan">Model perlengkapan <span class="redup">(opsional)</span></label>
+<select id="kebutuhan-acuan" name="acuan" data-model="<?= e(json_encode((object) $model_kategori, JSON_UNESCAPED_UNICODE)) ?>" data-model-kategori="kategori_id"
+ data-awal="<?= e($acuan_form) ?>" data-awal-kategori="<?= e($kategori_form) ?>"<?= $kategori_form === '' ? ' disabled' : '' ?><?= attr_galat('acuan') ?>>
+<?= $kategori_form === '' ? '<option value="">Pilih kategori terlebih dahulu</option>' : opsi($opsi_model, $acuan_form, 'Model bebas') ?>
+</select>
+<p class="petunjuk">Acuan bagi petugas saat memilih unit. Pilih Model bebas jika model apa pun dari kategori ini bisa dipakai.</p>
+<?= pesan_galat('acuan') ?>
 </div>
 <div class="bidang">
 <label for="kebutuhan-jumlah">Jumlah</label>
 <input id="kebutuhan-jumlah" name="jumlah" type="number" min="1" max="50" value="<?= e(lama('jumlah', '1')) ?>" data-bawaan="1"<?= attr_galat('jumlah') ?>>
 <?= pesan_galat('jumlah') ?>
 </div>
-</div>
-<div class="bidang">
-<label for="kebutuhan-acuan">Model acuan <span class="redup">(opsional)</span></label>
-<input id="kebutuhan-acuan" name="acuan" type="text" maxlength="60" list="daftar-model" value="<?= e(lama('acuan')) ?>" placeholder="Contoh: Sony A7 III"<?= attr_galat('acuan') ?>>
-<p class="petunjuk">Membantu petugas memilih unit yang sesuai. Kosongkan jika model bebas.</p>
-<?= pesan_galat('acuan') ?>
-</div>
-<datalist id="daftar-model">
-<?php foreach (array_keys(stok_model()) as $model): ?>
-<option value="<?= e($model) ?>">
-<?php endforeach; ?>
-</datalist>
 <?= dialog_tutup('Simpan kebutuhan') ?>
 
 <?= dialog_buka('dialog-isi-preset', 'Isi dari preset', 'Kebutuhan dari preset ditambahkan ke proyek ini. Item yang modelnya sudah ada dilewati.') ?>

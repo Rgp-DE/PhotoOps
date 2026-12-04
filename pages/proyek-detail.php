@@ -113,17 +113,20 @@ if (is_post()) {
                 muat_ulang();
             }
         }
-        $data = ['id' => $id ?: '', 'nama' => input('nama'), 'kategori_id' => input('kategori_id'), 'jumlah' => input('jumlah'), 'acuan' => input('acuan')];
+        // Nama kebutuhan tidak dikirim form; server mengisinya dari model atau kategori (simpan_kebutuhan).
+        $data = ['id' => $id ?: '', 'kategori_id' => input('kategori_id'), 'jumlah' => input('jumlah'), 'acuan' => input('acuan')];
         $galat = validasi_kebutuhan($data, $lama_k);
         if ($galat) {
             simpan_form('dialog-kebutuhan', $data, $galat);
             muat_ulang();
         }
-        $isi = ['nama' => $data['nama'], 'acuan' => $data['acuan'], 'kategori_id' => (int) $data['kategori_id'], 'jumlah' => (int) $data['jumlah']];
+        $isi = ['acuan' => $data['acuan'], 'kategori_id' => (int) $data['kategori_id'], 'jumlah' => (int) $data['jumlah']];
         // Disimpan di PostgreSQL; aturan alokasi aktif dicek ulang di dalam kunci proyek (bisa berubah dari browser lain).
         $hasil = simpan_kebutuhan($pid, $id, $isi);
         tolak_bila_persiapan_terkunci($hasil, $proyek);
-        if ($hasil['status'] === 'kategori_terkunci') {
+        if ($hasil['status'] === 'kategori_tidak_ada') {
+            simpan_form('dialog-kebutuhan', $data, ['kategori_id' => 'Pilih kategori.']);
+        } elseif ($hasil['status'] === 'kategori_terkunci') {
             simpan_form('dialog-kebutuhan', $data, ['kategori_id' => 'Kategori tidak bisa diubah karena kebutuhan ini sudah punya alokasi aktif atau riwayat serah terima. Batalkan atau hapus alokasi terkait terlebih dahulu.']);
         } elseif ($hasil['status'] === 'kurang_dari_terisi') {
             simpan_form('dialog-kebutuhan', $data, ['jumlah' => 'Tidak bisa kurang dari ' . $hasil['terisi'] . ' unit yang sudah ada di alokasi aktif. Batalkan atau hapus alokasinya dulu.']);
@@ -132,7 +135,7 @@ if (is_post()) {
         } elseif ($hasil['status'] === 'proyek_tutup') {
             flash('error', 'Proyek ' . $proyek['kode'] . ' sudah ditutup. Kebutuhan dan alokasinya tidak bisa diubah lagi.');
         } else {
-            flash('sukses', 'Kebutuhan ' . $isi['nama'] . ($lama_k ? ' diperbarui.' : ' ditambahkan.'));
+            flash('sukses', 'Kebutuhan ' . judul_kebutuhan($isi) . ($lama_k ? ' diperbarui.' : ' ditambahkan.'));
         }
         muat_ulang();
     }
@@ -147,26 +150,26 @@ if (is_post()) {
             muat_ulang();
         }
         if (pemenuhan_kebutuhan($k)['terisi'] > 0) {
-            flash('error', 'Kebutuhan ' . $k['nama'] . ' masih punya alokasi aktif. Batalkan atau hapus alokasinya dulu.');
+            flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' masih punya alokasi aktif. Batalkan atau hapus alokasinya dulu.');
             muat_ulang();
         }
         // Serah terima ada di PostgreSQL (Sprint 4A); hapus_kebutuhan() memeriksanya ulang di dalam kunci proyek.
         if (kebutuhan_punya_serah($k['id'])) {
-            flash('error', 'Kebutuhan ' . $k['nama'] . ' punya riwayat serah terima, jadi tidak bisa dihapus.');
+            flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' punya riwayat serah terima, jadi tidak bisa dihapus.');
             muat_ulang();
         }
         $hasil = hapus_kebutuhan($pid, $k['id']);
         tolak_bila_persiapan_terkunci($hasil, $proyek);
         if ($hasil['status'] === 'ok') {
-            flash('sukses', 'Kebutuhan ' . $k['nama'] . ' dihapus.');
+            flash('sukses', 'Kebutuhan ' . judul_kebutuhan($k) . ' dihapus.');
         } elseif ($hasil['status'] === 'masih_alokasi') {
-            flash('error', 'Kebutuhan ' . $k['nama'] . ' masih punya alokasi aktif. Batalkan atau hapus alokasinya dulu.');
+            flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' masih punya alokasi aktif. Batalkan atau hapus alokasinya dulu.');
         } elseif ($hasil['status'] === 'punya_serah') {
-            flash('error', 'Kebutuhan ' . $k['nama'] . ' punya riwayat serah terima, jadi tidak bisa dihapus.');
+            flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' punya riwayat serah terima, jadi tidak bisa dihapus.');
         } elseif ($hasil['status'] === 'proyek_tutup') {
             flash('error', 'Proyek ' . $proyek['kode'] . ' sudah ditutup. Kebutuhan dan alokasinya tidak bisa diubah lagi.');
         } else {
-            flash('error', 'Kebutuhan ' . $k['nama'] . ' sudah tidak ada. Mungkin sudah dihapus pengguna lain.');
+            flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' sudah tidak ada. Mungkin sudah dihapus pengguna lain.');
         }
         muat_ulang();
     }
@@ -212,7 +215,7 @@ if (is_post()) {
         $galat = [];
         $sisa = pemenuhan_kebutuhan($k)['sisa'];
         if ($sisa < 1) {
-            flash('error', 'Kebutuhan ' . $k['nama'] . ' sudah teralokasi penuh. Batalkan alokasi lain dulu jika ingin mengganti barang.');
+            flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' sudah teralokasi penuh. Batalkan alokasi lain dulu jika ingin mengganti barang.');
             muat_ulang();
         }
         if (!in_array($data['status'], ['Dikonfirmasi', 'Direncanakan'], true)) {
@@ -291,7 +294,7 @@ if (is_post()) {
         } elseif ($hasil['status'] === 'proyek_tutup') {
             flash('error', 'Proyek ' . $proyek['kode'] . ' sudah ditutup. Kebutuhan dan alokasinya tidak bisa diubah lagi.');
         } else {
-            flash('sukses', $hasil['nama'] . ' dialokasikan untuk ' . $hasil['kebutuhan'] . '.');
+            flash('sukses', $hasil['nama'] . ' dialokasikan untuk ' . judul_kebutuhan($k) . '.');
         }
         muat_ulang();
     }
@@ -374,7 +377,7 @@ if (is_post()) {
                 $catatan[] = $hasil['menunggu'] . ' alokasi masih Direncanakan dan belum bisa diperiksa';
             }
             if ($hasil['menunggu_vendor'] > 0) {
-                $catatan[] = $hasil['menunggu_vendor'] . ' rental menunggu penerimaan vendor';
+                $catatan[] = $hasil['menunggu_vendor'] . ' rental menunggu serah terima dari vendor';
             }
             if ($hasil['kurang'] > 0) {
                 $catatan[] = $hasil['kurang'] . ' unit kebutuhan belum dialokasikan';
@@ -601,8 +604,8 @@ require ROOT . '/includes/layout_head.php';
 <article class="kebutuhan" id="kebutuhan-<?= (int) $k['id'] ?>">
 <div class="kebutuhan-kepala">
 <div class="daftar-utama">
-<h3><?= e($k['nama']) ?> <span class="redup">× <?= (int) $k['jumlah'] ?></span></h3>
-<p class="daftar-sub"><?= e(nama_kategori($k['kategori_id'])) ?><?= $k['acuan'] !== '' ? ' · acuan ' . e($k['acuan']) : '' ?></p>
+<h3><?= e(judul_kebutuhan($k)) ?></h3>
+<p class="daftar-sub"><?= e(keterangan_kebutuhan($k)) ?></p>
 <p class="daftar-sub" data-pemenuhan><?= e(rincian_pemenuhan($p)) ?></p>
 </div>
 <?= badge($p['status'], $p['terisi'] . '/' . $p['jumlah'] . ' · ' . $p['status']) ?>
@@ -613,8 +616,8 @@ require ROOT . '/includes/layout_head.php';
 <?= tombol_modal('dialog-alokasi-' . $k['id'], 'Alokasikan', [], 'plus', 'btn btn-kecil') ?>
 <?php endif; ?>
 <?php if (boleh('kebutuhan.kelola') && $ubah_kebutuhan): ?>
-<?= tombol_ikon_modal('dialog-kebutuhan', 'Ubah ' . $k['nama'], ['id' => $k['id'], 'nama' => $k['nama'], 'kategori_id' => $k['kategori_id'], 'jumlah' => $k['jumlah'], 'acuan' => $k['acuan'], '_judul' => 'Ubah kebutuhan'], 'pencil') ?>
-<?= tombol_konfirmasi(['label' => 'Hapus ' . $k['nama'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_kebutuhan', 'id' => $k['id'], 'judul' => 'Hapus kebutuhan?', 'pesan' => $k['nama'] . ' × ' . $k['jumlah'] . ' akan dihapus dari proyek ini.', 'tombol' => 'Hapus']) ?>
+<?= tombol_ikon_modal('dialog-kebutuhan', 'Ubah ' . judul_kebutuhan($k), ['id' => $k['id'], 'kategori_id' => $k['kategori_id'], 'jumlah' => $k['jumlah'], 'acuan' => $k['acuan'], '_judul' => 'Ubah kebutuhan'], 'pencil') ?>
+<?= tombol_konfirmasi(['label' => 'Hapus ' . judul_kebutuhan($k), 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_kebutuhan', 'id' => $k['id'], 'judul' => 'Hapus kebutuhan?', 'pesan' => judul_kebutuhan($k) . ' (' . keterangan_kebutuhan($k) . ', ' . $k['jumlah'] . ' unit) akan dihapus dari proyek ini.', 'tombol' => 'Hapus']) ?>
 <?php endif; ?>
 </div>
 </div>
@@ -637,7 +640,7 @@ require ROOT . '/includes/layout_head.php';
 <?php endif; ?>
 </div>
 <div class="alokasi-status">
-<?= badge($a['status'], label_status_alokasi($a)) ?>
+<?= badge_status_alokasi($a) ?>
 <?php if (alokasi_siap($a, $id_diperiksa)): ?>
 <?= $a['sumber'] === 'Studio' ? badge('Siap', 'Siap · diperiksa') : badge('Diperiksa Petugas') ?>
 <?php endif; ?>
@@ -680,7 +683,7 @@ $tautan_syarat = [];
 $id_belum_terima = $sy['id_masalah']['rental_belum_terima'][0] ?? 0;
 $id_dikembalikan = $sy['id_masalah']['rental_dikembalikan'][0] ?? 0;
 if ($bisa_ubah && $id_belum_terima && boleh('rental.kelola')) {
-    $tautan_syarat['rental_belum_terima'] = ' <a class="tautan-kecil" data-tautan-rental href="' . e(url('pages/perlengkapan.php?tab=eksternal&sumber=Rental&status=Dikonfirmasi&q=' . rawurlencode($proyek['kode']) . '#alokasi-' . $id_belum_terima)) . '">Kelola penerimaan rental</a>';
+    $tautan_syarat['rental_belum_terima'] = ' <a class="tautan-kecil" data-tautan-rental href="' . e(url('pages/perlengkapan.php?tab=eksternal&proyek=' . $pid . '#alokasi-' . $id_belum_terima)) . '">Kelola penerimaan rental</a>';
 }
 if ($bisa_ubah && $id_dikembalikan) {
     $tautan_syarat['rental_dikembalikan'] = ' Alokasi tersebut tidak bisa dipakai untuk persiapan proyek dan tidak bisa diterima ulang. <a class="tautan-kecil" data-tautan-tinjau href="' . e(url('pages/proyek-detail.php?id=' . $pid . '&tab=kebutuhan#alokasi-' . $id_dikembalikan)) . '">Tinjau di Kebutuhan &amp; Alokasi</a>';
@@ -760,7 +763,7 @@ if ($bisa_ubah && $id_dikembalikan) {
 <div><dt>Kesiapan</dt><dd><?= $sy['memenuhi'] ?> dari <?= $sy['alokasi'] ?> alokasi memenuhi syarat · belum memenuhi syarat: <?= $sy['kebutuhan_bermasalah'] ?> kebutuhan, <?= $sy['alokasi_bermasalah'] ?> alokasi</dd></div>
 <div><dt>Konfirmasi</dt><dd><?= $np['dikonfirmasi_pada'] ? 'Dikonfirmasi selesai oleh ' . e(nama_pengguna($np['dikonfirmasi_oleh'])) . ' · ' . e(tgl($np['dikonfirmasi_pada'], 'singkat_jam')) : ($bisa_ubah ? 'Belum dikonfirmasi' : 'Tidak dikonfirmasi · proyek ' . e($proyek['status'])) ?></dd></div>
 </dl>
-<?php $catatan_p = array_filter([$persiapan['menunggu'] > 0 ? $persiapan['menunggu'] . ' alokasi masih Direncanakan' : '', $persiapan['menunggu_vendor'] > 0 ? $persiapan['menunggu_vendor'] . ' rental menunggu penerimaan vendor' : '', $persiapan['kurang'] > 0 ? $persiapan['kurang'] . ' unit kebutuhan belum dialokasikan' : '']); ?>
+<?php $catatan_p = array_filter([$persiapan['menunggu'] > 0 ? $persiapan['menunggu'] . ' alokasi masih Direncanakan' : '', $persiapan['menunggu_vendor'] > 0 ? $persiapan['menunggu_vendor'] . ' rental menunggu serah terima dari vendor' : '', $persiapan['kurang'] > 0 ? $persiapan['kurang'] . ' unit kebutuhan belum dialokasikan' : '']); ?>
 <?php if ($catatan_p): ?>
 <p class="kecil teks-kuning"><?= e(implode(' · ', $catatan_p)) ?></p>
 <?php endif; ?>
@@ -770,14 +773,14 @@ if ($bisa_ubah && $id_dikembalikan) {
 </div>
 <ul class="ceklist">
 <?php foreach ($persiapan['item'] as $a): ?>
-<?php $k = cari_kebutuhan($a['kebutuhan_id']); $tercentang = in_array((int) $a['id'], $persiapan['diperiksa'], true); $menunggu = !alokasi_bisa_diperiksa($a); $tunggu_vendor = $a['status'] === 'Dikonfirmasi' && $menunggu; ?>
+<?php $k = cari_kebutuhan($a['kebutuhan_id']); $tercentang = in_array((int) $a['id'], $persiapan['diperiksa'], true); $menunggu = !alokasi_bisa_diperiksa($a); ?>
 <li>
 <label class="ceklist-item<?= $menunggu ? ' ceklist-mati' : '' ?>">
 <input type="checkbox" name="diperiksa[]" value="<?= (int) $a['id'] ?>"<?= $tercentang ? ' checked' : '' ?><?= $bisa_centang && !$menunggu ? '' : ' disabled' ?>>
 <span class="ceklist-kotak" aria-hidden="true"><?= ikon('check', 14) ?></span>
 <span class="daftar-utama">
 <span class="daftar-judul"><?= e(nama_barang_alokasi($a)) ?><?= jumlah_alokasi($a) > 1 ? ' × ' . jumlah_alokasi($a) : '' ?></span>
-<span class="daftar-sub"><?= e(keterangan_sumber($a)) ?> · untuk <?= e($k['nama'] ?? '—') ?><?= $menunggu ? ' · <span class="teks-kuning">' . e($tunggu_vendor ? 'Menunggu penerimaan vendor' : label_status_alokasi($a)) . ', belum bisa diperiksa' . (in_array((int) $a['id'], $persiapan['centang_tertahan'], true) ? ' (centang lama tersimpan, belum berlaku)' : '') . '</span>' : '' ?><?= $a['sumber'] === 'Rental' && !empty($a['dikembalikan_vendor_pada']) ? ' · <span class="teks-kuning">sudah dikembalikan ke vendor' . ($bisa_ubah ? ', tidak bisa dipakai untuk persiapan proyek ini' : '') . '</span>' : '' ?></span>
+<span class="daftar-sub"><?= e(keterangan_sumber($a)) ?> · untuk <?= e($k['nama'] ?? '—') ?><?= $menunggu ? ' · <span class="teks-kuning">' . e(label_status_alokasi($a)) . ', belum bisa diperiksa' . (in_array((int) $a['id'], $persiapan['centang_tertahan'], true) ? ' (centang lama tersimpan, belum berlaku)' : '') . '</span>' : '' ?><?= $a['sumber'] === 'Rental' && !empty($a['dikembalikan_vendor_pada']) ? ' · <span class="teks-kuning">sudah dikembalikan ke vendor' . ($bisa_ubah ? ', tidak bisa dipakai untuk persiapan proyek ini' : '') . '</span>' : '' ?></span>
 </span>
 <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= e($a['sumber']) ?></span>
 </label>

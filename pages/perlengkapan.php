@@ -150,9 +150,14 @@ if (is_post()) {
             flash('error', 'Alokasi rental tidak ditemukan pada proyek tersebut.');
             muat_ulang();
         }
+        // Sesudah alokasi diketahui, redirect kembali ke kelompok proyeknya di Barang eksternal (bukan proyek terakhir dibuka).
+        $kembali = function () use ($a): void {
+            header('Location: ' . url_kelompok_eksternal($_GET, (int) $a['proyek_id'], (int) $a['id']));
+            exit;
+        };
         if ($a['sumber'] !== 'Rental') {
             flash('error', 'Aksi ini hanya untuk barang Rental. ' . nama_barang_alokasi($a) . ' bersumber ' . $a['sumber'] . '.');
-            muat_ulang();
+            $kembali();
         }
         $hasil = proses_aksi_rental($aksi, $a, $pengguna);
         if (!empty($hasil['galat'])) {
@@ -166,7 +171,7 @@ if (is_post()) {
         } else {
             flash('sukses', $hasil['sukses']);
         }
-        muat_ulang();
+        $kembali();
     }
 
     muat_ulang();
@@ -211,8 +216,26 @@ $eks_tampil = array_values(array_filter($eksternal, function ($b) use ($f_sumber
     $a = $b['alokasi'];
     return ($f_sumber === '' || $a['sumber'] === $f_sumber)
         && ($f_status_eks === '' || $a['status'] === $f_status_eks)
-        && cocok($kata_eks, $a['nama_barang'], $b['kebutuhan']['nama'] ?? '', $b['proyek']['kode'] ?? '', $b['proyek']['nama'] ?? '', $b['asal'], $a['kontak_vendor'] ?? '');
+        && cocok($kata_eks, $a['nama_barang'], $b['kebutuhan']['nama'] ?? '', $b['kebutuhan']['acuan'] ?? '', $b['proyek']['kode'] ?? '', $b['proyek']['nama'] ?? '', $b['asal'], $a['kontak_vendor'] ?? '');
 }));
+// Tampilan per proyek (FIX-04): kelompok dibentuk di PHP dari daftar yang sudah dibaca (kelompok_eksternal), tanpa query tambahan.
+// Kelompok tujuan ?proyek=<id> (shortcut dari Persiapan/Dashboard, atau redirect sesudah aksi Rental) dibuka dan dituju.
+$f_proyek_mentah = query('proyek');
+$f_proyek = preg_match('/^\d{1,9}$/', $f_proyek_mentah) ? (int) $f_proyek_mentah : 0;
+$grup_eks = kelompok_eksternal($eks_tampil, $eksternal);
+$ada_tujuan = $f_proyek > 0 && in_array($f_proyek, array_column($grup_eks, 'proyek_id'), true);
+$saring_aktif = $f_sumber !== '' || $f_status_eks !== '' || $kata_eks !== '';
+// Tanpa tujuan: semua kelompok terbuka bila saringan/pencarian aktif atau hanya ada satu kelompok; selain itu tertutup
+// sehingga halaman menjadi ringkasan per proyek.
+$buka_semua = !$ada_tujuan && ($saring_aktif || count($grup_eks) === 1);
+$pesan_tujuan = '';
+if ($f_proyek_mentah !== '' && !$ada_tujuan) {
+    $proyek_eks = $f_proyek > 0 ? array_values(array_filter($eksternal, fn ($b) => (int) $b['alokasi']['proyek_id'] === $f_proyek)) : [];
+    $pesan_tujuan = $proyek_eks
+        ? 'Barang eksternal ' . e($proyek_eks[0]['proyek']['kode'] ?? 'proyek ini') . ' tidak cocok dengan saringan yang dipakai. <a class="tautan-kecil" href="'
+            . e(url('pages/perlengkapan.php?tab=eksternal&proyek=' . $f_proyek . '#eks-proyek-' . $f_proyek)) . '">Tampilkan semua barang proyek ini</a>'
+        : 'Proyek yang dituju tidak ditemukan atau tidak memiliki barang Rental maupun Milik Kru.';
+}
 ?>
 <div class="grid-kpi">
 <?php $eks_di_proyek = count(array_filter($eksternal, fn ($bx) => isset($bx['serah']['keluar']) && !isset($bx['serah']['kembali']))); ?>
@@ -224,6 +247,9 @@ $eks_tampil = array_values(array_filter($eksternal, function ($b) use ($f_sumber
 
 <form method="get" class="kartu saring" role="search">
 <input type="hidden" name="tab" value="eksternal">
+<?php if ($ada_tujuan): ?>
+<input type="hidden" name="proyek" value="<?= $f_proyek ?>">
+<?php endif; ?>
 <div class="bidang">
 <label for="saring-sumber">Sumber</label>
 <select id="saring-sumber" name="sumber" data-kirim-otomatis>
@@ -244,15 +270,15 @@ $eks_tampil = array_values(array_filter($eksternal, function ($b) use ($f_sumber
 </div>
 </div>
 <?php if ($f_sumber !== '' || $f_status_eks !== '' || $kata_eks !== ''): ?>
-<a href="<?= e(url('pages/perlengkapan.php?tab=eksternal')) ?>" class="btn btn-sekunder btn-kecil saring-reset"><?= ikon('x', 16) ?><span>Reset</span></a>
+<a href="<?= e(url('pages/perlengkapan.php?tab=eksternal' . ($ada_tujuan ? '&proyek=' . $f_proyek : ''))) ?>" class="btn btn-sekunder btn-kecil saring-reset"><?= ikon('x', 16) ?><span>Reset</span></a>
 <?php endif; ?>
 </form>
 
 <section class="kartu">
 <div class="kartu-kepala">
 <div>
-<h2>Barang eksternal</h2>
-<p data-jumlah-eksternal><?= count($eks_tampil) ?> dari <?= count($eksternal) ?> alokasi ditampilkan. Dikonfirmasi berarti alokasi disepakati, belum berarti barang sudah diterima. Penerimaan, jatuh tempo, dan pengembalian Rental dicatat di kolom Sewa vendor.</p>
+<h2>Barang eksternal per proyek</h2>
+<p data-jumlah-eksternal><?= count($eks_tampil) ?> dari <?= count($eksternal) ?> alokasi ditampilkan dalam <?= count($grup_eks) ?> proyek. Dikonfirmasi berarti alokasi disepakati, belum berarti barang sudah diterima. Penerimaan, jatuh tempo, dan pengembalian Rental dicatat di kolom Sewa vendor.</p>
 </div>
 </div>
 <?php
@@ -274,23 +300,62 @@ $sewa_pesan = array_filter([
 <?php if ($sewa_pesan): ?>
 <div class="pemberitahuan <?= $sewa_hitung['Terlambat'] ? 'pemberitahuan-error' : 'pemberitahuan-info' ?> pemberitahuan-kartu" role="status" data-peringatan-sewa><?= ikon('triangle-alert') ?><span><?= e(implode(' · ', $sewa_pesan)) ?>. Periksa penerimaan, perpanjang, atau kembalikan ke vendor.</span></div>
 <?php endif; ?>
+<?php if ($pesan_tujuan !== ''): ?>
+<div class="pemberitahuan pemberitahuan-info pemberitahuan-kartu" role="status" data-tujuan-tidak-ada><?= ikon('info') ?><span><?= $pesan_tujuan ?></span></div>
+<?php endif; ?>
 <?php if (!$eksternal): ?>
 <?= kosong('Belum ada barang eksternal', 'Barang Rental dan Milik Kru muncul otomatis setelah dialokasikan di proyek.') ?>
 <?php elseif (!$eks_tampil): ?>
 <?= kosong('Tidak ada barang eksternal yang cocok', 'Ubah saringan atau kata kunci pencarian.') ?>
-<?php else: ?>
+<?php endif; ?>
+</section>
+
+<?php if ($grup_eks): ?>
+<div class="eks-daftar" data-eks-daftar>
+<?php foreach ($grup_eks as $g): ?>
+<?php
+$pr = $g['proyek'];
+$gid = (int) $g['proyek_id'];
+$terbuka_g = $buka_semua || $gid === $f_proyek;
+// Sesuai pola jadwal alokasi (batas persiapan s.d. selesai acara); periode baris hanya ditampilkan bila berbeda.
+$periode_g = $pr ? [substr($pr['deadline_persiapan'], 0, 10), substr($pr['selesai'], 0, 10)] : ['', ''];
+$unit_g = array_filter([
+    $g['unit_rental'] ? $g['unit_rental'] . ' unit Rental' : '',
+    $g['unit_kru'] ? $g['unit_kru'] . ' unit Milik Kru' : '',
+]);
+?>
+<section class="kartu eks-proyek" id="eks-proyek-<?= $gid ?>" data-eks-proyek="<?= $gid ?>"<?= $gid === $f_proyek ? ' data-eks-tujuan' : '' ?>>
+<div class="eks-kepala">
+<button type="button" class="eks-toggle" aria-expanded="<?= $terbuka_g ? 'true' : 'false' ?>" aria-controls="eks-isi-<?= $gid ?>" data-eks-toggle>
+<span class="eks-panah" aria-hidden="true"><?= ikon('chevron-right', 18) ?></span>
+<span class="eks-info">
+<span class="eks-kode"><?= e($pr['kode'] ?? 'Proyek #' . $gid) ?><?= $pr ? ' · ' . badge($pr['status']) : '' ?><?= $g['sewa'] !== '' ? ' ' . badge($g['sewa']) : '' ?></span>
+<span class="eks-nama"><?= e($pr['nama'] ?? 'Proyek tidak ditemukan') ?></span>
+<?php if ($pr): ?>
+<span class="eks-ket">Acara <?= e(rentang_tgl(substr($pr['mulai'], 0, 10), substr($pr['selesai'], 0, 10))) ?> · barang dipakai <?= e(rentang_tgl($periode_g[0], $periode_g[1])) ?></span>
+<?php endif; ?>
+<span class="eks-ket" data-eks-ringkas><?= e($unit_g ? implode(' · ', $unit_g) : 'Tidak ada unit aktif') ?><?= $g['batal'] ? ' · ' . $g['batal'] . ' alokasi dibatalkan' : '' ?><?= count($g['item']) < $g['total'] ? ' · menampilkan ' . count($g['item']) . ' dari ' . $g['total'] . ' barang (saringan aktif)' : '' ?></span>
+</span>
+</button>
+<?php if ($pr && boleh_lihat_proyek($pr, $pengguna)): ?>
+<div class="eks-kepala-aksi">
+<a href="<?= e(url('pages/proyek-detail.php?id=' . $gid . '&tab=persiapan')) ?>" class="btn btn-sekunder btn-kecil" data-buka-persiapan><?= ikon('list-checks', 16) ?><span>Buka persiapan</span></a>
+</div>
+<?php endif; ?>
+</div>
+<div class="eks-isi" id="eks-isi-<?= $gid ?>"<?= $terbuka_g ? '' : ' hidden' ?>>
 <div class="tabel-wrap">
 <table class="tabel tabel-kartu tabel-eksternal">
-<thead><tr><th>Barang</th><th class="angka">Jumlah</th><th>Proyek &amp; periode</th><th>Sumber</th><th>Status</th><th>Sewa vendor</th><th><span class="sr">Aksi</span></th></tr></thead>
+<caption class="sr">Barang eksternal <?= e($pr['kode'] ?? '') ?></caption>
+<thead><tr><th>Barang</th><th class="angka">Jumlah</th><th>Sumber</th><th>Status</th><th>Sewa vendor</th><th><span class="sr">Aksi</span></th></tr></thead>
 <tbody>
-<?php foreach ($eks_tampil as $b): ?>
-<?php $a = $b['alokasi']; $pr = $b['proyek']; ?>
+<?php foreach ($g['item'] as $b): ?>
+<?php $a = $b['alokasi']; ?>
 <tr id="alokasi-<?= (int) $a['id'] ?>">
-<td data-label="Barang"><strong class="teks-pecah"><?= e($a['nama_barang'] !== '' ? $a['nama_barang'] : 'Belum dicatat') ?></strong><div class="kecil redup">Untuk <?= e($b['kebutuhan']['nama'] ?? 'kebutuhan dihapus') ?></div><?= $a['catatan'] !== '' ? '<div class="kecil redup teks-pecah" data-catatan>Catatan (teks bebas): ' . e($a['catatan']) . '</div>' : '' ?></td>
+<td data-label="Barang"><strong class="teks-pecah"><?= e($a['nama_barang'] !== '' ? $a['nama_barang'] : 'Belum dicatat') ?></strong><div class="kecil redup">Untuk <?= e($b['kebutuhan'] ? judul_kebutuhan($b['kebutuhan']) : 'kebutuhan dihapus') ?></div><?= [$a['tgl_mulai'], $a['tgl_selesai']] !== $periode_g ? '<div class="kecil">Pakai ' . e(rentang_tgl($a['tgl_mulai'], $a['tgl_selesai'])) . '</div>' : '' ?><?= $a['catatan'] !== '' ? '<div class="kecil redup teks-pecah" data-catatan>Catatan (teks bebas): ' . e($a['catatan']) . '</div>' : '' ?></td>
 <td data-label="Jumlah" class="angka"><?= (int) $b['jumlah'] ?> unit</td>
-<td data-label="Proyek &amp; periode"><strong><?= e($pr['kode'] ?? '?') ?></strong><div class="kecil redup"><?= e($pr['nama'] ?? 'Proyek tidak ditemukan') ?><?= $pr ? ' · ' . e($pr['status']) : '' ?></div><div class="kecil">Pakai <?= e(rentang_tgl($a['tgl_mulai'], $a['tgl_selesai'])) ?></div></td>
 <td data-label="Sumber"><span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= ikon($a['sumber'] === 'Rental' ? 'truck' : 'user', 14) ?><?= e($a['sumber']) ?></span><div class="kecil redup teks-pecah"><?= $a['sumber'] === 'Rental' ? 'Vendor' : 'Pemilik' ?>: <?= e($b['asal'] !== '' ? $b['asal'] : 'Belum dicatat') ?></div><?= $a['sumber'] === 'Rental' && ($a['kontak_vendor'] ?? '') !== '' ? '<div class="kecil redup teks-pecah">Kontak: ' . e($a['kontak_vendor']) . '</div>' : '' ?></td>
-<td data-label="Status"><?= badge($a['status']) ?><?= label_status_alokasi($a) !== $a['status'] ? '<div class="kecil redup">' . e(label_status_alokasi($a)) . '</div>' : '' ?>
+<td data-label="Status"><?= badge_status_alokasi($a) ?>
 <div class="kecil" data-pemeriksaan>
 <?php if ($a['status'] === 'Dibatalkan'): ?>
 <span class="redup">—</span>
@@ -307,10 +372,10 @@ $sewa_pesan = array_filter([
 <div class="redup">Sudah kembali dari proyek.</div>
 <?php endif; ?>
 </div>
+<?php elseif (!alokasi_bisa_diperiksa($a) && $a['sumber'] === 'Rental'): ?>
+<?= $b['centang_tersimpan'] ? '<span class="redup">Centang lama belum berlaku</span>' : '' ?>
 <?php elseif ($a['status'] !== 'Dikonfirmasi'): ?>
 <span class="redup">Menunggu konfirmasi</span>
-<?php elseif (!alokasi_bisa_diperiksa($a)): ?>
-<span class="redup">Menunggu penerimaan vendor<?= $b['centang_tersimpan'] ? ' · centang lama belum berlaku' : '' ?></span>
 <?php elseif ($b['diperiksa_aktif']): ?>
 <?= badge('Diperiksa Petugas') ?>
 <?php elseif ($b['diperiksa']): ?>
@@ -342,7 +407,7 @@ $sewa_pesan = array_filter([
 <?php if (boleh('rental.kelola') && ($r['bisa_terima'] || $r['bisa_tempo'] || $r['bisa_kembali'])): ?>
 <div class="aksi-rental">
 <?php if ($r['bisa_terima']): ?>
-<?= tombol_modal('dialog-terima-rental', 'Catat penerimaan', $kirim + ['waktu' => waktu_input(sekarang()), 'kondisi' => 'Baik'], 'package', 'btn btn-kecil') ?>
+<?= tombol_modal('dialog-terima-rental', 'Catat barang sewa', $kirim + ['waktu' => waktu_input(sekarang()), 'kondisi' => 'Baik'], 'package', 'btn btn-kecil') ?>
 <?php endif; ?>
 <?php if ($r['bisa_kembali']): ?>
 <?php
@@ -361,14 +426,17 @@ $info_proyek = isset($b['serah']['kembali'])
 <?php endif; ?>
 <?php endif; ?>
 </td>
-<td class="kolom-aksi"><?php if ($pr): ?><a href="<?= e(url('pages/proyek-detail.php?id=' . (int) $pr['id'] . '&tab=kebutuhan')) ?>" class="tombol-ikon tombol-ikon-kecil" aria-label="Lihat proyek <?= e($pr['kode']) ?>" title="Lihat proyek <?= e($pr['kode']) ?>"><?= ikon('chevron-right', 16) ?></a><?php endif; ?></td>
+<td class="kolom-aksi"><?php if ($pr): ?><a href="<?= e(url('pages/proyek-detail.php?id=' . $gid . '&tab=kebutuhan#alokasi-' . (int) $a['id'])) ?>" class="tombol-ikon tombol-ikon-kecil" aria-label="Lihat alokasi <?= e(nama_barang_alokasi($a)) ?> di Kebutuhan &amp; Alokasi <?= e($pr['kode']) ?>" title="Lihat di Kebutuhan &amp; Alokasi"><?= ikon('chevron-right', 16) ?></a><?php endif; ?></td>
 </tr>
 <?php endforeach; ?>
 </tbody>
 </table>
 </div>
-<?php endif; ?>
+</div>
 </section>
+<?php endforeach; ?>
+</div>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php if ($tab === 'unit'): ?>
