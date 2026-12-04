@@ -120,7 +120,25 @@ if (($argv[1] ?? '') === '--fungsi') {
         'jumlah' => 1, 'status' => 'Dikonfirmasi', 'catatan' => ''];
     $rental = fn (int $jumlah) => ['sumber' => 'Rental', 'perlengkapan_id' => null, 'nama_barang' => 'UJI3C Sewa Paralel', 'vendor' => 'Vendor Uji',
         'pemilik_id' => null, 'jumlah' => $jumlah, 'status' => 'Dikonfirmasi', 'catatan' => ''];
-    if ($jenis === 'alokasi_studio') {
+    if ($jenis === 'label_rental') {
+        // Label & badge status alokasi (presentasi saja): Rental aktif belum diterima fisik = satu badge kuning.
+        $kasus = [
+            ['sumber' => 'Rental', 'status' => 'Direncanakan', 'diterima_pada' => null, 'dikembalikan_vendor_pada' => null],
+            ['sumber' => 'Rental', 'status' => 'Dikonfirmasi', 'diterima_pada' => null, 'dikembalikan_vendor_pada' => null],
+            ['sumber' => 'Rental', 'status' => 'Dikonfirmasi', 'diterima_pada' => '2026-11-07 00:10:00+07', 'dikembalikan_vendor_pada' => null],
+            ['sumber' => 'Rental', 'status' => 'Dikonfirmasi', 'diterima_pada' => '2026-11-07 00:10:00+07', 'dikembalikan_vendor_pada' => '2026-11-09 10:00:00+07'],
+            ['sumber' => 'Rental', 'status' => 'Dibatalkan', 'diterima_pada' => null, 'dikembalikan_vendor_pada' => null],
+            ['sumber' => 'Milik Kru', 'status' => 'Dikonfirmasi', 'diterima_pada' => null, 'dikembalikan_vendor_pada' => null],
+            ['sumber' => 'Studio', 'status' => 'Direncanakan', 'diterima_pada' => null, 'dikembalikan_vendor_pada' => null],
+        ];
+        echo json_encode(array_map(fn ($x) => [label_status_alokasi($x), badge_status_alokasi($x)], $kasus));
+    } elseif ($jenis === 'url_eksternal') {
+        // Tujuan redirect sesudah aksi Rental (FIX-04): header Location tidak bisa dibaca di CLI, jadi fungsinya diuji langsung.
+        echo json_encode([
+            url_kelompok_eksternal(['tab' => 'eksternal', 'sumber' => 'Rental', 'q' => 'Sony & co', 'proyek' => '99', 'lain' => 'x', 'status' => ['a']], $a[0], $a[1]),
+            url_kelompok_eksternal([], $a[0]),
+        ]);
+    } elseif ($jenis === 'alokasi_studio') {
         echo json_encode(tambah_alokasi($a[0], $a[1], $studio($a[2]))['status']);
     } elseif ($jenis === 'alokasi_rental') {
         echo json_encode(tambah_alokasi($a[0], $a[1], $rental($a[2]))['status']);
@@ -305,11 +323,26 @@ function kebutuhan(int $pid, string $nama): ?array
     return $b[0] ?? null;
 }
 
-function tambah_kebutuhan(string $sid, int $pid, string $nama, int $kategori, int $jumlah, int $user = SA): array
+function kebutuhan_id(int $id): ?array
+{
+    return semua('SELECT id, nama, acuan, kategori_id, jumlah FROM kebutuhan_proyek WHERE id = :id', ['id' => $id])[0] ?? null;
+}
+
+// Form kebutuhan (FIX-03) hanya mengirim kategori, model acuan, dan jumlah; nama diisi server (model, atau nama kategori bila
+// Model bebas) dan dikembalikan di $h['nama_server']. Bila $nama diisi, kebutuhan baru diberi label nama uji seperti data lama
+// yang namanya ditulis manual (tetap didukung), agar pemeriksaan berikutnya bisa mencarinya lewat kebutuhan().
+function tambah_kebutuhan(string $sid, int $pid, string $nama, int $kategori, int $jumlah, int $user = SA, string $acuan = ''): array
 {
     global $D;
-    $h = minta($sid, $user, $D, ['id' => (string) $pid], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => $nama, 'acuan' => '', 'kategori_id' => (string) $kategori, 'jumlah' => (string) $jumlah]);
-    $h['id'] = (int) (kebutuhan($pid, $nama)['id'] ?? 0);
+    $maks = fn () => (int) satu('SELECT COALESCE(MAX(id), 0) FROM kebutuhan_proyek WHERE proyek_id = :p', ['p' => $pid]);
+    $sebelum = $maks();
+    $h = minta($sid, $user, $D, ['id' => (string) $pid], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'acuan' => $acuan, 'kategori_id' => (string) $kategori, 'jumlah' => (string) $jumlah]);
+    $baru = $maks();
+    $h['id'] = $baru > $sebelum ? $baru : 0;
+    $h['nama_server'] = $h['id'] ? (string) kebutuhan_id($h['id'])['nama'] : '';
+    if ($h['id'] && $nama !== '') {
+        jalankan('UPDATE kebutuhan_proyek SET nama = :n WHERE id = :k', ['n' => $nama, 'k' => $h['id']]);
+    }
     return $h;
 }
 
@@ -362,14 +395,16 @@ echo "\n== K01–K04 Kebutuhan\n";
 $h = tambah_kebutuhan('admin', $pA, 'UJI3C Kamera', 1, 2);
 $kA = $h['id'];
 cek('K01a tambah kebutuhan tersimpan di kebutuhan_proyek', $kA > 0 && (int) kebutuhan($pA, 'UJI3C Kamera')['jumlah'] === 2 && str_contains($h['pesan'], 'ditambahkan'), $h['pesan']);
-cek('K01b riwayat Kebutuhan tercatat di PostgreSQL', riwayat_baru('Kebutuhan', 'UJI3C Kamera × 2 ditambahkan') === 1);
+cek('K01b riwayat Kebutuhan tercatat di PostgreSQL dengan nama dari server (Model bebas = nama kategori)', $h['nama_server'] === 'Kamera'
+    && riwayat_baru('Kebutuhan', 'Kamera × 2 ditambahkan') === 1, $h['nama_server']);
 $s = json_decode(anak(['--periksa-sesi', 'admin']), true);
 cek('K01c session tidak lagi menyimpan salinan kebutuhan/alokasi', ($s['ada_kebutuhan'] ?? true) === false && ($s['ada_alokasi'] ?? true) === false);
 
 // K02 ubah dan hapus
-$h = minta('admin', SA, $D, ['id' => (string) $pA], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kA, 'nama' => 'UJI3C Kamera', 'acuan' => 'Sony A7 III', 'kategori_id' => '1', 'jumlah' => '3']);
-$kb = kebutuhan($pA, 'UJI3C Kamera');
-cek('K02a ubah jumlah dan acuan kebutuhan tersimpan', (int) $kb['jumlah'] === 3 && $kb['acuan'] === 'Sony A7 III' && riwayat_baru('Kebutuhan', 'UJI3C Kamera diperbarui') === 1, $h['pesan']);
+$h = minta('admin', SA, $D, ['id' => (string) $pA], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kA, 'acuan' => 'Sony A7 III', 'kategori_id' => '1', 'jumlah' => '3']);
+$kb = kebutuhan_id($kA);
+cek('K02a ubah jumlah dan model kebutuhan tersimpan; model berganti -> nama diisi ulang dari model', (int) $kb['jumlah'] === 3 && $kb['acuan'] === 'Sony A7 III'
+    && $kb['nama'] === 'Sony A7 III' && riwayat_baru('Kebutuhan', 'Sony A7 III diperbarui') === 1, $h['pesan']);
 $h = tambah_kebutuhan('admin', $pA, 'UJI3C Hapus', 4, 1);
 $kHapus = $h['id'];
 $h = minta('admin', SA, $D, ['id' => (string) $pA], ['aksi' => 'hapus_kebutuhan', 'id' => (string) $kHapus]);
@@ -390,15 +425,16 @@ cek('K03c preset yang tidak ada ditolak', str_contains($h['galat'], 'Pilih prese
 // K04 validasi
 $awal = (int) satu('SELECT COUNT(*) FROM kebutuhan_proyek');
 foreach (['jumlah 0' => ['jumlah' => '0'], 'jumlah 51' => ['jumlah' => '51'], 'jumlah teks' => ['jumlah' => '2x'], 'kategori tidak ada' => ['kategori_id' => '999'],
-    'kategori bukan angka' => ['kategori_id' => '1 OR 1=1'], 'nama 1 karakter' => ['nama' => 'U'], 'nama 61 karakter' => ['nama' => str_repeat('n', 61)],
+    'kategori bukan angka' => ['kategori_id' => '1 OR 1=1'], 'model di luar inventaris' => ['acuan' => 'Model Karangan X1'],
+    'model dari kategori lain (Godox SL60W = Pencahayaan)' => ['acuan' => 'Godox SL60W'], 'model berbeda huruf besar/kecil' => ['acuan' => 'sony a7 iii'],
     'acuan 61 karakter' => ['acuan' => str_repeat('a', 61)]] as $ket => $ubah) {
-    $h = minta('admin', SA, $D, ['id' => (string) $pA], $ubah + ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'UJI3C Valid', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
+    $h = minta('admin', SA, $D, ['id' => (string) $pA], $ubah + ['aksi' => 'simpan_kebutuhan', 'id' => '', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
     cek('K04 kebutuhan ditolak: ' . $ket, (int) satu('SELECT COUNT(*) FROM kebutuhan_proyek') === $awal && $h['galat'] !== '', $h['galat']);
 }
 $h = tambah_kebutuhan('admin', $pE, 'UJI3C Di Proyek Batal', 1, 1);
 cek('K04 kebutuhan di proyek Dibatalkan ditolak', $h['id'] === 0 && str_contains($h['pesan'], 'Dibatalkan'), $h['pesan']);
-$h = minta('admin', SA, $D, ['id' => (string) $pB], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kA, 'nama' => 'UJI3C Bajak', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
-cek('K04 mengubah kebutuhan proyek lain lewat proyek B ditolak', kebutuhan($pA, 'UJI3C Kamera') !== null && str_contains($h['pesan'], 'tidak ditemukan'), $h['pesan']);
+$h = minta('admin', SA, $D, ['id' => (string) $pB], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kA, 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
+cek('K04 mengubah kebutuhan proyek lain lewat proyek B ditolak', kebutuhan_id($kA) === $kb && str_contains($h['pesan'], 'tidak ditemukan'), $h['pesan']);
 $h = minta('admin', SA, $D, ['id' => '999999']);
 cek('K04 proyek yang tidak ada ditolak', str_contains($h['pesan'], 'Proyek tidak ditemukan'));
 
@@ -410,7 +446,7 @@ $al = alokasi_db($kA);
 $aStudio = (int) ($al[0]['id'] ?? 0);
 cek('K05a alokasi Studio tersimpan (unit, jumlah 1, jadwal = batas persiapan s.d. selesai acara)',
     count($al) === 1 && (int) $al[0]['perlengkapan_id'] === $U1 && (int) $al[0]['jumlah'] === 1 && $al[0]['tgl_mulai'] === '2027-01-09' && $al[0]['tgl_selesai'] === '2027-01-11', $h['pesan']);
-cek('K05b riwayat Alokasi tercatat di PostgreSQL', riwayat_baru('Alokasi', 'Studio: % untuk UJI3C Kamera') === 1);
+cek('K05b riwayat Alokasi tercatat di PostgreSQL', riwayat_baru('Alokasi', 'Studio: % untuk Sony A7 III') === 1);   // nama kebutuhan diisi ulang dari model di K02a
 $h = alokasikan('admin', $pA, $kA, ['perlengkapan_id' => (string) $UL]);
 cek('K05c unit berkategori lain ditolak', count(alokasi_db($kA)) === 1 && str_contains($h['galat'], 'kategori'), $h['galat']);
 if ($unit_rusak) {
@@ -572,24 +608,26 @@ cek('K14c User/Kru menghapus alokasi lewat POST langsung ditolak', count(alokasi
 $h = minta('rizky', RIZKY, 'pages/perlengkapan.php', [], ['aksi' => 'terima_rental', 'id' => (string) $aRentalC, 'proyek_id' => (string) $pC,
     'jumlah' => '1', 'waktu' => '2026-11-07T00:05', 'kondisi' => 'Baik', 'catatan' => '', 'konfirmasi' => '1']);
 cek('K14d User/Kru mencatat penerimaan rental ditolak', satu('SELECT diterima_pada FROM alokasi_barang WHERE id = :a', ['a' => $aRentalC]) === null);
-minta('tamu', null, $D, ['id' => (string) $pA], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'UJI3C Tamu', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
-cek('K14e tanpa login: POST ditolak', kebutuhan($pA, 'UJI3C Tamu') === null);
-$h = minta('admin', SA, $D, ['id' => (string) $pA], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'UJI3C CSRF', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1'], false);
-cek('K14f POST kebutuhan tanpa token CSRF ditolak', kebutuhan($pA, 'UJI3C CSRF') === null && str_contains($h['pesan'], 'kedaluwarsa'), $h['pesan']);
+$jumlah_kebutuhan_a = fn () => (int) satu('SELECT COUNT(*) FROM kebutuhan_proyek WHERE proyek_id = :p', ['p' => $pA]);
+$awal_a = $jumlah_kebutuhan_a();
+minta('tamu', null, $D, ['id' => (string) $pA], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
+cek('K14e tanpa login: POST ditolak', $jumlah_kebutuhan_a() === $awal_a);
+$h = minta('admin', SA, $D, ['id' => (string) $pA], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1'], false);
+cek('K14f POST kebutuhan tanpa token CSRF ditolak', $jumlah_kebutuhan_a() === $awal_a && str_contains($h['pesan'], 'kedaluwarsa'), $h['pesan']);
 $h = minta('admin', SA, $D, ['id' => (string) $pA], ['aksi' => 'hapus_alokasi', 'id' => (string) $aStudio], 'token-salah');
 cek('K14g POST hapus alokasi dengan token CSRF salah ditolak', count(alokasi_db($kA)) === 1 && str_contains($h['pesan'], 'kedaluwarsa'), $h['pesan']);
 cek('K14h tidak ada perubahan data akibat request yang ditolak', $foto() === $sebelum);
 
 echo "\n== K15–K16 Lintas browser dan relasi\n";
 $h = minta('petugasLain', PI, $D, ['id' => (string) $pA, 'tab' => 'kebutuhan']);
-cek('K15a kebutuhan dan alokasi buatan browser A tampil di browser B', bersih($h) && str_contains($h['html'], 'UJI3C Kamera') && str_contains($h['html'], $kode_u1)
+cek('K15a kebutuhan dan alokasi buatan browser A tampil di browser B', bersih($h) && str_contains($h['html'], 'id="kebutuhan-' . $kA . '"') && str_contains($h['html'], $kode_u1)
     && str_contains($h['html'], 'Aputure 300d') && str_contains($h['html'], 'SD Card Nina'));
 $kLintas = tambah_kebutuhan('admin', $pB, 'UJI3C Hapus Lintas Browser', 4, 1)['id'];
-$ada_di_b = str_contains(minta('petugasB', PI, $D, ['id' => (string) $pB, 'tab' => 'kebutuhan'])['html'], 'UJI3C Hapus Lintas Browser');
+$ada_di_b = str_contains(minta('petugasB', PI, $D, ['id' => (string) $pB, 'tab' => 'kebutuhan'])['html'], 'id="kebutuhan-' . $kLintas . '"');
 minta('admin', SA, $D, ['id' => (string) $pB], ['aksi' => 'hapus_kebutuhan', 'id' => (string) $kLintas]);
 $h = minta('petugasB', PI, $D, ['id' => (string) $pB, 'tab' => 'kebutuhan']);
-cek('K15b kebutuhan yang dihapus di browser A hilang di browser B', $ada_di_b && bersih($h) && !str_contains($h['html'], 'UJI3C Hapus Lintas Browser')
-    && kebutuhan($pB, 'UJI3C Hapus Lintas Browser') === null);
+cek('K15b kebutuhan yang dihapus di browser A hilang di browser B', $kLintas && $ada_di_b && bersih($h) && !str_contains($h['html'], 'id="kebutuhan-' . $kLintas . '"')
+    && kebutuhan_id($kLintas) === null);
 $id_nina = (int) satu('SELECT id FROM anggota_proyek WHERE proyek_id = :p AND pengguna_id = :u', ['p' => $pA, 'u' => NINA]);
 $h = minta('petugasLain2', SA, $D, ['id' => (string) $pA], ['aksi' => 'lepas_anggota', 'id' => (string) $id_nina]);
 cek('K16a kru yang membawa barang Milik Kru tidak bisa dilepas, juga dari browser lain', (int) satu('SELECT COUNT(*) FROM anggota_proyek WHERE id = :i', ['i' => $id_nina]) === 1
@@ -645,7 +683,7 @@ foreach ([[SA, 'pages/dashboard-admin.php', []], [PI, 'pages/dashboard-petugas.p
 }
 cek('K17h dashboard tiga peran, Serah Terima, Barang eksternal, Riwayat, dan tab proyek tampil tanpa galat', !$masalah, implode(' || ', $masalah));
 $h = minta('dasbor1', SA, 'pages/riwayat.php');
-cek('K17i halaman Riwayat menampilkan log Kebutuhan/Alokasi/Rental dari PostgreSQL', str_contains($h['html'], 'UJI3C Kamera × 2 ditambahkan') && str_contains($h['html'], '2 unit diterima dari Vendor Uji'));
+cek('K17i halaman Riwayat menampilkan log Kebutuhan/Alokasi/Rental dari PostgreSQL', str_contains($h['html'], 'Kamera × 2 ditambahkan') && str_contains($h['html'], '2 unit diterima dari Vendor Uji'));
 $h = minta('ninaDasbor', NINA, 'pages/dashboard-user.php');
 cek('K17j dashboard User/Kru menampilkan barang Milik Kru miliknya dari PostgreSQL (browser lain)', bersih($h) && str_contains($h['html'], 'SD Card Nina'));
 
@@ -656,6 +694,211 @@ $s = json_decode(anak(['--periksa-sesi', 'sesiLama']), true);
 cek('K18a session lama (versi 4) dibuang: tanpa salinan kebutuhan/alokasi (sejak 4C tidak ada data bisnis di session)', ($s['versi'] ?? null) === null && !$s['ada_kebutuhan'] && !$s['ada_alokasi'] && bersih($h));
 cek('K18b kebutuhan/alokasi buatan session lama tidak tampil, centang persiapan lama (#42) dibuang', !str_contains($h['html'], 'Kebutuhan Buatan Session')
     && !in_array(42, $s['persiapan'][3] ?? [], true));
+
+echo "\n== K19 FIX-03 Form kebutuhan: kategori, model dari inventaris, jumlah\n";
+$pH = buat_proyek_uji('UJI3C Hotel', '2027-03-10T08:00', '2027-03-10T17:00', '2027-03-09T20:00', RIZKY);
+$dialog_kebutuhan = function (array $h): string {
+    return preg_match('/<dialog[^>]*id="dialog-kebutuhan".*?<\/dialog>/s', $h['html'], $m) ? $m[0] : '';
+};
+$kartu = function (array $h, int $kid): string {
+    return preg_match('/<article class="kebutuhan" id="kebutuhan-' . $kid . '">.*?<\/article>/s', $h['html'], $m) ? $m[0] : '';
+};
+$h = minta('admin', SA, $D, ['id' => (string) $pH, 'tab' => 'kebutuhan']);
+$f = $dialog_kebutuhan($h);
+$model_form = preg_match('/<select id="kebutuhan-acuan" name="acuan" data-model="([^"]*)"/', $f, $m) ? json_decode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'), true) : null;
+$model_db = [];
+foreach (semua("SELECT DISTINCT kategori_id, nama FROM perlengkapan WHERE status_aktif = 'Aktif'") as $b) {
+    $model_db[(string) $b['kategori_id']][] = $b['nama'];
+}
+$sama_db = is_array($model_form) && count($model_form) === count($model_db);
+foreach ($model_db as $kat => $daftar) {
+    $sama_db = $sama_db && isset($model_form[$kat]) && count($model_form[$kat]) === count(array_unique($model_form[$kat]))
+        && array_diff($daftar, $model_form[$kat]) === [] && array_diff($model_form[$kat], $daftar) === [];
+}
+cek('K19a form tanpa field Nama kebutuhan; urutan Kategori -> Model perlengkapan -> Jumlah', bersih($h) && $f !== '' && !str_contains($f, 'name="nama"')
+    && strpos($f, 'name="kategori_id"') < strpos($f, 'name="acuan"') && strpos($f, 'name="acuan"') < strpos($f, 'name="jumlah"') && str_contains($f, 'Model perlengkapan'));
+cek('K19b daftar model = nama model DISTINCT per kategori dari PostgreSQL (unit aktif), bukan kode unit', $sama_db && !str_contains(json_encode($model_form), 'CAM-')
+    && count(array_keys($model_form['1'] ?? [], 'Sony A7 III')) === 1 && !in_array('Godox SL60W', $model_form['1'] ?? [], true), json_encode($model_form));
+cek('K19c dropdown model nonaktif sebelum kategori dipilih', (bool) preg_match('/<select id="kebutuhan-acuan"[^>]* disabled[^>]*>\s*<option value="">Pilih kategori terlebih dahulu<\/option>/', $f));
+
+$sebelum = (int) satu('SELECT COUNT(*) FROM kebutuhan_proyek WHERE proyek_id = :p', ['p' => $pH]);
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'UJI3C Nama Manipulasi', 'acuan' => 'Canon EOS R6', 'kategori_id' => '1', 'jumlah' => '1']);
+$kCanon = (int) satu('SELECT MAX(id) FROM kebutuhan_proyek WHERE proyek_id = :p', ['p' => $pH]);
+$kb = kebutuhan_id($kCanon);
+cek('K19d nama kiriman client diabaikan: nama diisi server dari model terpilih', (int) satu('SELECT COUNT(*) FROM kebutuhan_proyek WHERE proyek_id = :p', ['p' => $pH]) === $sebelum + 1
+    && $kb['nama'] === 'Canon EOS R6' && $kb['acuan'] === 'Canon EOS R6' && (int) satu("SELECT COUNT(*) FROM kebutuhan_proyek WHERE nama = 'UJI3C Nama Manipulasi'") === 0
+    && str_contains($h['pesan'], 'Kebutuhan Canon EOS R6 ditambahkan'), $h['pesan'] . json_encode($kb));
+$h = tambah_kebutuhan('admin', $pH, '', 4, 2);
+$kBebas = $h['id'];
+$kb = kebutuhan_id($kBebas);
+cek('K19e Model bebas: acuan kosong, nama = nama kategori (kolom nama tetap terisi)', $kBebas > 0 && $kb['acuan'] === '' && $kb['nama'] === 'Aksesori', json_encode($kb));
+
+$h = minta('admin', SA, $D, ['id' => (string) $pH, 'tab' => 'kebutuhan']);
+$a1 = $kartu($h, $kCanon);
+$a2 = $kartu($h, $kBebas);
+cek('K19f kartu: judul = model, di bawahnya kategori; tanpa kata "acuan" dan "× N" di judul', str_contains($a1, '<h3>Canon EOS R6</h3>')
+    && str_contains($a1, '<p class="daftar-sub">Kamera</p>') && !str_contains(strip_tags($a1), 'acuan') && !preg_match('/<h3>[^<]*×/', $a1), $a1);
+cek('K19g kartu Model bebas: judul = kategori, keterangan "Model bebas" (kategori tidak tampil dua kali)', str_contains($a2, '<h3>Aksesori</h3>')
+    && str_contains($a2, '<p class="daftar-sub">Model bebas</p>') && !str_contains($a2, '<p class="daftar-sub">Aksesori</p>'), $a2);
+cek('K19h progres, badge status, dan aksi kartu tetap ada', str_contains($a1, '0/1 · ') && str_contains($a1, 'data-pemenuhan') && str_contains($a1, 'data-buka="dialog-alokasi-' . $kCanon . '"')
+    && str_contains($a1, 'data-buka="dialog-kebutuhan"') && str_contains($a1, 'hapus_kebutuhan') && str_contains($a2, '0/2 · '));
+cek('K19i dialog alokasi memakai judul yang sama dengan kartu', str_contains($h['html'], '>Alokasi: Canon EOS R6</h2>') && str_contains($h['html'], 'Kamera · butuh 1 · tersisa 1'));
+
+// Model hanya acuan: alokasi tetap divalidasi per kategori, bukan per model.
+$h = alokasikan('admin', $pH, $kCanon, ['sumber' => 'Rental', 'nama_barang' => 'Sony A7 IV Sewa', 'vendor' => 'Vendor Uji', 'jumlah' => '1']);
+cek('K19j model hanya acuan: barang lain (Rental Sony A7 IV) tetap bisa memenuhi kebutuhan Canon EOS R6', count(alokasi_db($kCanon)) === 1 && str_contains($h['pesan'], 'dialokasikan'), $h['pesan']);
+
+// Preset: item yang modelnya tidak ada di inventaris (Sony FX3 di preset 4) tetap disalin seperti sebelumnya.
+$item4 = (int) satu('SELECT COUNT(*) FROM detail_preset WHERE preset_id = 4');
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'isi_preset', 'preset_id' => '4']);
+cek('K19k isi dari preset tetap menyalin nama, model, kategori, jumlah (termasuk model di luar inventaris)', str_contains($h['pesan'], $item4 . ' kebutuhan dari preset')
+    && (int) satu("SELECT COUNT(*) FROM kebutuhan_proyek WHERE proyek_id = :p AND nama = 'Sony FX3' AND acuan = 'Sony FX3' AND kategori_id = 1", ['p' => $pH]) === 1, $h['pesan']);
+
+// Data lama: nama ditulis manual dan model di luar inventaris.
+jalankan("INSERT INTO kebutuhan_proyek (proyek_id, nama, acuan, kategori_id, jumlah) VALUES (:p, 'UJI3C Kamera Sinema Lama', 'Sony FX7 Lama', 1, 1)", ['p' => $pH]);
+$kLama = (int) satu("SELECT id FROM kebutuhan_proyek WHERE proyek_id = :p AND nama = 'UJI3C Kamera Sinema Lama'", ['p' => $pH]);
+$h = minta('admin', SA, $D, ['id' => (string) $pH, 'tab' => 'kebutuhan']);
+$a3 = $kartu($h, $kLama);
+cek('K19l kartu data lama: judul = model historis, keterangan = kategori; tombol Ubah membawa model tersimpan', str_contains($a3, '<h3>Sony FX7 Lama</h3>')
+    && str_contains($a3, '<p class="daftar-sub">Kamera</p>') && str_contains($a3, '&quot;acuan&quot;:&quot;Sony FX7 Lama&quot;'), $a3);
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kLama, 'acuan' => 'Sony FX7 Lama', 'kategori_id' => '1', 'jumlah' => '2']);
+$kb = kebutuhan_id($kLama);
+cek('K19m ubah data lama tanpa mengganti model: diterima, model dan nama historis tidak ditimpa', $kb['acuan'] === 'Sony FX7 Lama' && $kb['nama'] === 'UJI3C Kamera Sinema Lama'
+    && (int) $kb['jumlah'] === 2 && $h['galat'] === '', $h['galat'] . json_encode($kb));
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kLama, 'acuan' => 'Sony FX7 Lama', 'kategori_id' => '1', 'jumlah' => '0']);
+$f = $dialog_kebutuhan(minta('admin', SA, $D, ['id' => (string) $pH, 'tab' => 'kebutuhan']));
+cek('K19n form dibuka ulang sesudah galat tetap memuat kategori dan model historis yang tersimpan', str_contains($h['galat'], 'Jumlah')
+    && str_contains($f, '<option value="1" selected>Kamera</option>') && str_contains($f, '<option value="Sony FX7 Lama" selected>Sony FX7 Lama (di luar inventaris)</option>')
+    && str_contains($f, '<option value="">Model bebas</option>'), $h['galat']);
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kLama, 'acuan' => 'Sony FX7 Lama', 'kategori_id' => '2', 'jumlah' => '2']);
+cek('K19o model historis tidak bisa dibawa ke kategori lain', str_contains($h['galat'], 'Model tidak terdaftar di kategori Lensa') && kebutuhan_id($kLama) === $kb, $h['galat']);
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kLama, 'acuan' => 'Sony A7 III', 'kategori_id' => '1', 'jumlah' => '2']);
+$kb = kebutuhan_id($kLama);
+cek('K19p data lama diganti ke model inventaris: nama diisi ulang dari model, id kebutuhan tetap', $kb['acuan'] === 'Sony A7 III' && $kb['nama'] === 'Sony A7 III' && (int) $kb['id'] === $kLama, json_encode($kb));
+$h = minta('admin', SA, $D, ['id' => (string) $pH], ['aksi' => 'simpan_kebutuhan', 'id' => (string) $kLama, 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '2']);
+$kb = kebutuhan_id($kLama);
+cek('K19q model diganti ke Model bebas: nama = nama kategori', $kb['acuan'] === '' && $kb['nama'] === 'Kamera', json_encode($kb));
+
+echo "\n== K20 FIX-04 Barang eksternal per proyek, istilah Rental, navigasi dua arah\n";
+$P = 'pages/perlengkapan.php';
+$pI = buat_proyek_uji('UJI3C India', '2027-05-10T08:00', '2027-05-10T17:00', '2027-05-09T20:00', RIZKY);    // hanya Studio
+$pJ = buat_proyek_uji('UJI3C Juliet', '2027-05-12T08:00', '2027-05-13T17:00', '2027-05-11T20:00', RIZKY);   // Rental + Milik Kru
+$pK = buat_proyek_uji('UJI3C Kilo', '2027-05-14T08:00', '2027-05-14T17:00', '2027-05-13T20:00', RIZKY);     // tanpa alokasi
+$kodeJ = satu('SELECT kode FROM proyek WHERE id = :p', ['p' => $pJ]);
+minta('admin', SA, $D, ['id' => (string) $pJ], ['aksi' => 'tambah_anggota', 'pengguna_id' => (string) NINA]);
+$kI = tambah_kebutuhan('admin', $pI, '', 1, 1)['id'];
+alokasikan('admin', $pI, $kI, ['perlengkapan_id' => (string) $U3]);
+tambah_kebutuhan('admin', $pK, '', 4, 1);
+$kJ1 = tambah_kebutuhan('admin', $pJ, '', 1, 3)['id'];
+$kJ2 = tambah_kebutuhan('admin', $pJ, '', 5, 1)['id'];
+alokasikan('admin', $pJ, $kJ1, ['sumber' => 'Rental', 'nama_barang' => 'UJI3C Sony FX3 Sewa', 'vendor' => 'Vendor Juliet', 'jumlah' => '2']);
+alokasikan('admin', $pJ, $kJ1, ['sumber' => 'Rental', 'nama_barang' => 'UJI3C Lensa Sewa', 'vendor' => 'Vendor Juliet', 'jumlah' => '1', 'status' => 'Direncanakan']);
+alokasikan('admin', $pJ, $kJ2, ['sumber' => 'Milik Kru', 'nama_barang' => 'UJI3C SD Card Nina', 'pemilik_id' => (string) NINA, 'jumlah' => '1']);
+$aJ = array_column(semua("SELECT a.id, a.nama_barang FROM alokasi_barang a JOIN kebutuhan_proyek k ON k.id = a.kebutuhan_id WHERE k.proyek_id = :p", ['p' => $pJ]), 'id', 'nama_barang');
+[$aSewa, $aSewaRencana, $aKru] = [(int) ($aJ['UJI3C Sony FX3 Sewa'] ?? 0), (int) ($aJ['UJI3C Lensa Sewa'] ?? 0), (int) ($aJ['UJI3C SD Card Nina'] ?? 0)];
+cek('K20 persiapan data: India hanya Studio, Juliet 2+1 unit Rental dan 1 unit Milik Kru, Kilo tanpa alokasi', $aSewa && $aSewaRencana && $aKru
+    && (int) satu('SELECT COUNT(*) FROM alokasi_barang WHERE kebutuhan_id = :k', ['k' => $kI]) === 1);
+
+$kelompok = function (array $h, int $pid): string {
+    return preg_match('/<section class="kartu eks-proyek" id="eks-proyek-' . $pid . '".*?<\/section>/s', $h['html'], $m) ? $m[0] : '';
+};
+$h = minta('admin', SA, $P, ['tab' => 'eksternal']);
+$gJ = $kelompok($h, $pJ);
+$gA = $kelompok($h, $pA);
+cek('K20a satu kelompok per proyek; proyek hanya-Studio dan tanpa alokasi tidak ditampilkan', bersih($h) && substr_count($h['html'], 'id="eks-proyek-' . $pJ . '"') === 1
+    && substr_count($h['html'], 'id="eks-proyek-' . $pA . '"') === 1 && !str_contains($h['html'], 'id="eks-proyek-' . $pI . '"') && !str_contains($h['html'], 'id="eks-proyek-' . $pK . '"')
+    && !str_contains($h['html'], 'Proyek &amp; periode'));
+cek('K20b Rental dan Milik Kru dikelompokkan di proyek yang benar (id alokasi tetap)', str_contains($gJ, 'id="alokasi-' . $aSewa . '"') && str_contains($gJ, 'id="alokasi-' . $aSewaRencana . '"')
+    && str_contains($gJ, 'id="alokasi-' . $aKru . '"') && !str_contains($gA, 'id="alokasi-' . $aSewa . '"') && substr_count($gJ, '<tr id="alokasi-') === 3);
+cek('K20c ringkasan unit per sumber (unit, bukan baris) dan nama proyek hanya sekali', str_contains($gJ, '3 unit Rental · 1 unit Milik Kru')
+    && substr_count($gJ, 'UJI3C Juliet') === 1 && str_contains($gJ, 'Acara '), $gJ === '' ? 'kelompok tidak ditemukan' : '');
+cek('K20d tombol Buka persiapan sekali di kepala kelompok, di luar tombol buka/tutup', substr_count($gJ, 'data-buka-persiapan') === 1
+    && str_contains($gJ, 'proyek-detail.php?id=' . $pJ . '&amp;tab=persiapan') && strpos($gJ, 'data-buka-persiapan') > strpos($gJ, '</button>'));
+cek('K20e tanpa tujuan dan tanpa saringan, kelompok tertutup (ringkasan per proyek)', str_contains($gJ, 'aria-expanded="false"') && str_contains($gJ, 'id="eks-isi-' . $pJ . '" hidden'));
+$baris = fn (string $g, int $aid) => preg_match('/<tr id="alokasi-' . $aid . '">.*?<\/tr>/s', $g, $m) ? $m[0] : '';
+$rSewa = $baris($gJ, $aSewa);
+$rRencana = $baris($gJ, $aSewaRencana);
+$rKru = $baris($gJ, $aKru);
+$satuBadge = fn (string $r) => str_contains($r, '<span class="badge badge-kuning">Menunggu serah terima</span>') && substr_count($r, 'Menunggu serah terima') === 1
+    && !preg_match('/Disetujui vendor|Barang belum diterima|Menunggu konfirmasi|badge-hijau">Dikonfirmasi|badge-kuning">Direncanakan/i', $r);
+cek('K20f Rental Dikonfirmasi belum diterima: satu badge kuning "Menunggu serah terima"; tombol Catat barang sewa & Atur jatuh tempo tetap', $satuBadge($rSewa)
+    && str_contains($rSewa, '>Catat barang sewa<') && str_contains($rSewa, 'Atur jatuh tempo') && str_contains($rSewa, 'Jatuh tempo:'), $rSewa);
+cek('K20g Rental Direncanakan belum diterima: badge yang sama, tanpa keterangan tambahan; tidak bisa dicatat diterima', $satuBadge($rRencana)
+    && !str_contains($rRencana, 'Catat barang sewa'), $rRencana);
+cek('K20h Milik Kru tanpa aksi khusus Rental dan tanpa badge rental', $rKru !== '' && !str_contains($rKru, 'aksi-rental') && !str_contains($rKru, 'Menunggu serah terima') && str_contains($rKru, 'Tidak berlaku (barang milik kru)'));
+cek('K20i istilah lama tidak tampil lagi', !preg_match('/Menunggu vendor|Menunggu penerimaan vendor|Catat penerimaan|disetujui vendor|Barang belum diterima/i', $h['html']));
+
+$h = minta('admin', SA, $P, ['tab' => 'eksternal', 'proyek' => (string) $pJ]);
+$gJ = $kelompok($h, $pJ);
+cek('K20j ?proyek=<id>: kelompok tujuan terbuka dan ditandai, kelompok lain tetap tertutup', str_contains($gJ, 'data-eks-tujuan') && str_contains($gJ, 'aria-expanded="true"')
+    && str_contains($gJ, 'id="eks-isi-' . $pJ . '">') && str_contains($kelompok($h, $pA), 'id="eks-isi-' . $pA . '" hidden') && !str_contains($h['html'], 'data-tujuan-tidak-ada'));
+$h = minta('admin', SA, $P, ['tab' => 'eksternal', 'sumber' => 'Milik Kru']);
+$gJ = $kelompok($h, $pJ);
+cek('K20k saringan Milik Kru: hanya barang Kru, ringkasan tetap total dan memberi tahu ada yang disaring; kelompok tanpa barang Kru hilang',
+    substr_count($gJ, '<tr id="alokasi-') === 1 && str_contains($gJ, '3 unit Rental · 1 unit Milik Kru') && str_contains($gJ, 'menampilkan 1 dari 3 barang')
+    && !str_contains($h['html'], 'id="eks-proyek-' . $pH . '"') && str_contains($gJ, 'aria-expanded="true"'), $gJ === '' ? 'kosong' : '');
+$h = minta('admin', SA, $P, ['tab' => 'eksternal', 'q' => $kodeJ]);
+cek('K20l pencarian kode proyek: hanya kelompok proyek itu', substr_count($h['html'], 'class="kartu eks-proyek"') === 1 && str_contains($h['html'], 'id="eks-proyek-' . $pJ . '"'));
+$tidak = [];
+// Nilai GET selalu string di request nyata ($nilai_p bisa menjadi int karena kunci array angka).
+foreach (['abc', '-1', '999999', '1 OR 1=1', (string) $pI, (string) $pK] as $nilai_p) {
+    $h = minta('admin', SA, $P, ['tab' => 'eksternal', 'proyek' => (string) $nilai_p]);
+    if (!bersih($h) || !str_contains($h['html'], 'data-tujuan-tidak-ada') || !str_contains($h['html'], 'tidak ditemukan') || str_contains($h['html'], 'data-eks-tujuan')) {
+        $tidak[] = $nilai_p;
+    }
+}
+cek('K20m parameter proyek tidak valid / proyek tanpa barang eksternal ditangani aman dengan pesan', !$tidak, implode(',', $tidak));
+$h = minta('admin', SA, $P, ['tab' => 'eksternal', 'proyek' => (string) $pH, 'sumber' => 'Milik Kru']);
+cek('K20n tujuan tersembunyi oleh saringan: pesan + tautan menampilkan semua barang proyek itu', str_contains($h['html'], 'tidak cocok dengan saringan')
+    && str_contains($h['html'], 'tab=eksternal&amp;proyek=' . $pH . '#eks-proyek-' . $pH));
+
+// Navigasi dari Persiapan dan Dashboard ke kelompok + barang yang tepat (tanpa saringan yang menyembunyikan barang lain).
+$h = minta('admin', SA, $D, ['id' => (string) $pJ, 'tab' => 'persiapan']);
+cek('K20o shortcut Persiapan -> Barang eksternal membawa proyek_id dan alokasi, tanpa saringan sumber/status', bersih($h)
+    && str_contains($h['html'], 'perlengkapan.php?tab=eksternal&amp;proyek=' . $pJ . '#alokasi-' . $aSewa) && !str_contains($h['html'], 'sumber=Rental&amp;status=Dikonfirmasi')
+    && substr_count($h['html'], 'Menunggu serah terima, belum bisa diperiksa') === 2 && !preg_match('/disetujui vendor|barang belum diterima/i', $h['html']));
+$h = minta('admin', SA, $D, ['id' => (string) $pJ, 'tab' => 'kebutuhan']);
+$li = fn (string $html, int $aid) => preg_match('/<li class="alokasi" id="alokasi-' . $aid . '">(.*?)<\/li>/s', $html, $m) ? $m[1] : '';
+$liR = $li($h['html'], $aSewaRencana);
+$liS = $li($h['html'], $aSewa);
+cek('K20p tab Kebutuhan: Rental belum diterima = satu badge kuning "Menunggu serah terima"; tombol Konfirmasi hanya untuk yang belum dikonfirmasi', $satuBadge($liR) && $satuBadge($liS)
+    && str_contains($liR, 'konfirmasi_alokasi') && !str_contains($liS, 'konfirmasi_alokasi') && !preg_match('/Menunggu vendor|disetujui vendor|Barang belum diterima/i', $h['html']), $liR . "\n" . $liS);
+$h = minta('petugasDasbor', PI, 'pages/dashboard-petugas.php');
+cek('K20q dashboard Petugas: tugas rental berbunyi "Catat barang sewa dari vendor" dan menuju kelompok + barangnya', bersih($h)
+    && str_contains($h['html'], 'Catat barang sewa dari vendor') && str_contains($h['html'], 'tab=eksternal&amp;proyek=' . $pJ . '#alokasi-' . $aSewa));
+
+// Aksi Rental tetap bekerja; status internal tidak berubah; redirect kembali ke kelompok proyek alokasi.
+$h = minta('admin', SA, $P, ['tab' => 'eksternal', 'proyek' => (string) $pA], ['aksi' => 'terima_rental', 'id' => (string) $aSewa, 'proyek_id' => (string) $pJ,
+    'jumlah' => '2', 'waktu' => '2026-11-07T00:10', 'kondisi' => 'Baik', 'catatan' => '', 'konfirmasi' => '1']);
+cek('K20r Catat barang sewa tetap mencatat penerimaan fisik (data dan riwayat lama)', satu('SELECT diterima_pada FROM alokasi_barang WHERE id = :a', ['a' => $aSewa]) !== null
+    && str_contains($h['pesan'], 'penerimaan 2 unit dicatat') && riwayat_baru('Rental', '2 unit diterima dari Vendor Juliet%') === 1, $h['pesan'] . $h['galat']);
+cek('K20s nilai status internal PostgreSQL tidak berubah (Dikonfirmasi / Direncanakan)', satu('SELECT status FROM alokasi_barang WHERE id = :a', ['a' => $aSewa]) === 'Dikonfirmasi'
+    && satu('SELECT status FROM alokasi_barang WHERE id = :a', ['a' => $aSewaRencana]) === 'Direncanakan');
+$u = json_decode(anak(['--fungsi', 'url_eksternal', (string) $pJ, (string) $aSewa]), true);
+cek('K20t redirect sesudah aksi Rental: proyek alokasi (bukan proyek di URL lama), saringan dipertahankan, anchor ke barang', is_array($u)
+    && str_ends_with($u[0], 'pages/perlengkapan.php?tab=eksternal&sumber=Rental&q=Sony+%26+co&proyek=' . $pJ . '#alokasi-' . $aSewa)
+    && str_ends_with($u[1], 'pages/perlengkapan.php?tab=eksternal&proyek=' . $pJ . '#eks-proyek-' . $pJ), json_encode($u));
+$h = minta('admin', SA, $P, ['tab' => 'eksternal', 'proyek' => (string) $pJ]);
+$rSewa = $baris($kelompok($h, $pJ), $aSewa);
+cek('K20u sesudah dicatat: kelompok tetap terbuka, badge tahap berikutnya "Diterima dari vendor" + Belum diperiksa, tombol Catat barang sewa hilang', str_contains($rSewa, 'Penerimaan: diterima')
+    && !str_contains($rSewa, 'Catat barang sewa') && !str_contains($rSewa, 'Menunggu serah terima') && str_contains($rSewa, '<span class="badge badge-hijau">Diterima dari vendor</span>')
+    && str_contains($rSewa, 'Belum diperiksa') && str_contains($rSewa, 'Jatuh tempo:') && str_contains($kelompok($h, $pJ), 'aria-expanded="true"'), $rSewa);
+$h = minta('admin', SA, $D, ['id' => (string) $pJ, 'tab' => 'kebutuhan']);
+$liS = $li($h['html'], $aSewa);
+cek('K20w tab Kebutuhan sesudah dicatat: "Diterima dari vendor"; rental yang belum diterima tetap satu badge "Menunggu serah terima"', bersih($h)
+    && str_contains($liS, '<span class="badge badge-hijau">Diterima dari vendor</span>') && !str_contains($liS, 'Menunggu serah terima') && $satuBadge($li($h['html'], $aSewaRencana)), $liS);
+$cr = json_decode(anak(['--fungsi', 'label_rental']), true);
+cek('K20x matriks label & warna badge (presentasi saja): rental belum diterima kuning, sesudahnya mengikuti tahap; sumber lain tetap status internal', $cr === [
+    ['Menunggu serah terima', '<span class="badge badge-kuning">Menunggu serah terima</span>'],
+    ['Menunggu serah terima', '<span class="badge badge-kuning">Menunggu serah terima</span>'],
+    ['Diterima dari vendor', '<span class="badge badge-hijau">Diterima dari vendor</span>'],
+    ['Dikembalikan ke vendor', '<span class="badge badge-hijau">Dikembalikan ke vendor</span>'],
+    ['Dibatalkan', '<span class="badge badge-abu">Dibatalkan</span>'],
+    ['Dikonfirmasi', '<span class="badge badge-hijau">Dikonfirmasi</span>'],
+    ['Direncanakan', '<span class="badge badge-kuning">Direncanakan</span>'],
+], json_encode($cr));
+$h = minta('rizky', RIZKY, $P, ['tab' => 'eksternal', 'proyek' => (string) $pJ]);
+cek('K20v User/Kru tetap tidak bisa membuka Barang eksternal walau lewat parameter proyek', !str_contains($h['html'], 'eks-proyek') && $h['pesan'] !== '', $h['pesan']);
 
 echo PHP_EOL . ($gagal ? "GAGAL: $gagal" : 'OK') . " ($lulus lulus, $gagal gagal)" . PHP_EOL;
 exit($gagal ? 1 : 0);

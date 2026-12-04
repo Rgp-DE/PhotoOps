@@ -12,7 +12,7 @@ $info_barang = function (): string {
         . '<input type="hidden" name="proyek_id" value="' . e(lama('proyek_id')) . '">';
 };
 ?>
-<?= dialog_buka('dialog-terima-rental', 'Catat penerimaan rental', 'Catat hanya setelah barang dari vendor benar-benar diterima secara fisik.') ?>
+<?= dialog_buka('dialog-terima-rental', 'Catat barang sewa', 'Pencatatan penerimaan fisik barang rental dari vendor. Catat hanya setelah barang benar-benar diterima.') ?>
 <input type="hidden" name="aksi" value="terima_rental">
 <?= $info_barang() ?>
 <div class="baris-bidang">

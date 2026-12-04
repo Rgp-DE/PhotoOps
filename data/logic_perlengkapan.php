@@ -364,6 +364,26 @@ function stok_model(): array
     return $hasil;
 }
 
+// Nama model per kategori dari unit Studio aktif (PostgreSQL, dibaca lewat semua_perlengkapan()): [kategori_id => [model, ...]].
+// Satu nama model hanya muncul sekali per kategori (DISTINCT, bukan kode unit) dan tidak dibatasi ketersediaan hari ini.
+// Dipakai dropdown Model perlengkapan di form kebutuhan dan validasinya (validasi_kebutuhan).
+function model_per_kategori(): array
+{
+    $hasil = [];
+    foreach (semua_perlengkapan() as $unit) {
+        if ($unit['status_aktif'] === 'Aktif') {
+            $hasil[$unit['kategori_id']][$unit['nama']] = true;
+        }
+    }
+    foreach ($hasil as $kategori_id => $model) {
+        $model = array_map('strval', array_keys($model));
+        sort($model, SORT_NATURAL | SORT_FLAG_CASE);
+        $hasil[$kategori_id] = $model;
+    }
+    ksort($hasil);
+    return $hasil;
+}
+
 function ringkasan_pemakaian(): array
 {
     $hasil = ['Tersedia' => 0, 'Dipinjam' => 0, 'Tidak Tersedia' => 0];
@@ -429,6 +449,55 @@ function daftar_barang_eksternal(): array
     usort($hasil, fn ($a, $b) => [$a['alokasi']['status'] === 'Dibatalkan', !$a['proyek_aktif'], $a['alokasi']['tgl_mulai'], $a['alokasi']['id']]
         <=> [$b['alokasi']['status'] === 'Dibatalkan', !$b['proyek_aktif'], $b['alokasi']['tgl_mulai'], $b['alokasi']['id']]);
     return $hasil;
+}
+
+// Barang eksternal per proyek (FIX-04). $tampil = baris yang lolos saringan, $semua = seluruh baris daftar_barang_eksternal()
+// (keduanya sudah dibaca sekali per request, tanpa query tambahan). Dikelompokkan menurut proyek_id dengan urutan kemunculan
+// pertama di $tampil; proyek tanpa baris tampil tidak dibuat kelompoknya. Ringkasan unit dihitung dari SEMUA baris proyek
+// itu (tidak ikut saringan) dan hanya alokasi yang tidak Dibatalkan: unit = jumlah_alokasi(), bukan jumlah baris.
+function kelompok_eksternal(array $tampil, array $semua): array
+{
+    $grup = [];
+    foreach ($tampil as $b) {
+        $pid = (int) $b['alokasi']['proyek_id'];
+        $grup[$pid] = $grup[$pid] ?? ['proyek_id' => $pid, 'proyek' => $b['proyek'], 'item' => [], 'unit_rental' => 0, 'unit_kru' => 0, 'batal' => 0, 'total' => 0, 'sewa' => ''];
+        $grup[$pid]['item'][] = $b;
+    }
+    $urutan_sewa = ['Terlambat' => 3, 'Tempo Vendor Lewat' => 2, 'Mendekati Jatuh Tempo' => 1];
+    foreach ($semua as $b) {
+        $a = $b['alokasi'];
+        $pid = (int) $a['proyek_id'];
+        if (!isset($grup[$pid])) {
+            continue;
+        }
+        $grup[$pid]['total']++;
+        if ($a['status'] === 'Dibatalkan') {
+            $grup[$pid]['batal']++;
+            continue;
+        }
+        $grup[$pid][$a['sumber'] === 'Rental' ? 'unit_rental' : 'unit_kru'] += $b['jumlah'];
+        if ($a['sumber'] === 'Rental') {
+            $sewa = info_rental($a)['status_sewa'];
+            if (($urutan_sewa[$sewa] ?? 0) > ($urutan_sewa[$grup[$pid]['sewa']] ?? 0)) {
+                $grup[$pid]['sewa'] = $sewa;
+            }
+        }
+    }
+    return array_values($grup);
+}
+
+// Tujuan redirect sesudah aksi Rental di Barang eksternal: kembali ke kelompok proyek alokasi itu (proyek=...) dan barisnya
+// (#alokasi-...), dengan saringan yang sedang dipakai tetap dipertahankan.
+function url_kelompok_eksternal(array $get, int $proyek_id, int $alokasi_id = 0): string
+{
+    $q = ['tab' => 'eksternal'];
+    foreach (['sumber', 'status', 'q'] as $kunci) {
+        if (isset($get[$kunci]) && is_string($get[$kunci]) && $get[$kunci] !== '') {
+            $q[$kunci] = $get[$kunci];
+        }
+    }
+    $q['proyek'] = $proyek_id;
+    return url('pages/perlengkapan.php?' . http_build_query($q)) . ($alokasi_id ? '#alokasi-' . $alokasi_id : '#eks-proyek-' . $proyek_id);
 }
 
 function ringkasan_eksternal(array $daftar): array

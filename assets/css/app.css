@@ -1398,6 +1398,98 @@ h3 {
   margin: 0 20px 16px;
 }
 
+/* Barang eksternal per proyek (FIX-04): satu kartu per proyek, isinya bisa dibuka/tutup (accordion). Tombol pembuka
+   dan tautan "Buka persiapan" bersebelahan, bukan bersarang, sehingga mengeklik tautan tidak membuka/menutup kelompok. */
+.eks-daftar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eks-proyek {
+  scroll-margin-top: 96px;
+}
+
+.eks-kepala {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+}
+
+.eks-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eks-panah {
+  display: inline-flex;
+  margin-top: 1px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.eks-toggle[aria-expanded="true"] .eks-panah {
+  transform: rotate(90deg);
+}
+
+.eks-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.eks-kode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.eks-nama {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.eks-ket {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.eks-kepala-aksi {
+  flex: none;
+}
+
+.eks-isi {
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .eks-kepala {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+
+  .eks-kepala-aksi {
+    flex-basis: 100%;
+    padding-left: 30px;
+  }
+}
+
 .teks-pecah {
   overflow-wrap: anywhere;
 }

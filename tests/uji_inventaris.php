@@ -425,22 +425,23 @@ foreach (['pages/serah-terima.php', 'pages/riwayat.php', 'pages/pengguna.php', '
 }
 
 // Kebutuhan & Alokasi: dialog alokasi hanya muncul untuk kebutuhan yang belum terpenuhi. Di data contoh semua kebutuhan
-// Kamera/Aksesori sudah penuh, jadi dibuat dua kebutuhan baru di PRJ-023 (Draf) lewat modul Session.
-minta('browserA', PI, 'pages/proyek-detail.php', ['id' => '5'], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'Kamera cadangan', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
-minta('browserA', PI, 'pages/proyek-detail.php', ['id' => '5'], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'Stand cadangan', 'acuan' => '', 'kategori_id' => '4', 'jumlah' => '1']);
+// Kamera/Aksesori sudah penuh, jadi dibuat dua kebutuhan baru di PRJ-023 (Draf) lewat modul Session. Tanpa model (Model bebas),
+// judul kebutuhannya = nama kategori (FIX-03), sehingga dialognya berjudul "Alokasi: Kamera" dan "Alokasi: Aksesori".
+minta('browserA', PI, 'pages/proyek-detail.php', ['id' => '5'], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
+minta('browserA', PI, 'pages/proyek-detail.php', ['id' => '5'], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'acuan' => '', 'kategori_id' => '4', 'jumlah' => '1']);
 $h = minta('browserA', PI, 'pages/proyek-detail.php', ['id' => '5', 'tab' => 'kebutuhan']);
 // Isi satu dialog alokasi (dari id dialog sampai </dialog>) berdasarkan nama kebutuhannya.
 $dialog = function (string $nama) use ($h): array {
     preg_match_all('/<dialog[^>]*id="dialog-alokasi-(\d+)".*?<\/dialog>/s', $h['html'], $m, PREG_SET_ORDER);
     foreach ($m as $d) {
-        if (str_contains($d[0], 'Alokasi: ' . $nama)) {
+        if (str_contains($d[0], '>Alokasi: ' . $nama . '</h2>')) {
             return ['id' => (int) $d[1], 'html' => $d[0]];
         }
     }
     return ['id' => 0, 'html' => ''];
 };
-$d_kamera = $dialog('Kamera cadangan');
-$d_stand = $dialog('Stand cadangan');
+$d_kamera = $dialog('Kamera');
+$d_stand = $dialog('Aksesori');
 cek('B05 unit baru CAM-006 (PostgreSQL) muncul dan bisa dipilih di alokasi kebutuhan Kamera',
     (bool) preg_match('/<option value="' . $id_baru . '">\s*CAM-006 · Sony A7 IV Body — Tersedia/u', $d_kamera['html']), 'dialog #' . $d_kamera['id']);
 cek('B06 unit Rusak STD-001 tampil tetapi terkunci (disabled) di alokasi kebutuhan Aksesori',

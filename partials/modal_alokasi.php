@@ -20,7 +20,7 @@ foreach ($anggota as $a) {
 $sumber_pilih = $nilai('sumber', 'Studio');
 $sisa = pemenuhan_kebutuhan($kd)['sisa'];
 ?>
-<?= dialog_buka($id_dialog, 'Alokasi: ' . $kd['nama'], 'Butuh ' . $kd['jumlah'] . ' · tersisa ' . $sisa . ($kd['acuan'] !== '' ? ' · acuan ' . $kd['acuan'] : ''), 'dialog dialog-lebar') ?>
+<?= dialog_buka($id_dialog, 'Alokasi: ' . judul_kebutuhan($kd), keterangan_kebutuhan($kd) . ' · butuh ' . $kd['jumlah'] . ' · tersisa ' . $sisa, 'dialog dialog-lebar') ?>
 <input type="hidden" name="aksi" value="tambah_alokasi">
 <input type="hidden" name="kebutuhan_id" value="<?= (int) $kd['id'] ?>">
 <fieldset class="bidang">

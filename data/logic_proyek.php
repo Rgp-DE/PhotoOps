@@ -392,15 +392,10 @@ function wajib_proyek_aktif(array $proyek): void
     }
 }
 
+// Form kebutuhan: kategori, model acuan (opsional), jumlah. Nama kebutuhan tidak diisi pengguna (simpan_kebutuhan).
 function validasi_kebutuhan(array $data, ?array $lama): array
 {
     $galat = [];
-    $panjang_nama = mb_strlen($data['nama']);
-    if ($panjang_nama < 2) {
-        $galat['nama'] = 'Nama kebutuhan wajib diisi.';
-    } elseif ($panjang_nama > 60) {
-        $galat['nama'] = 'Nama kebutuhan maksimal 60 karakter.';
-    }
     if (!preg_match('/^\d{1,9}$/', $data['kategori_id']) || !cari_kategori((int) $data['kategori_id'])) {
         $galat['kategori_id'] = 'Pilih kategori.';
     } elseif ($lama && (int) $data['kategori_id'] !== (int) $lama['kategori_id']) {
@@ -416,8 +411,13 @@ function validasi_kebutuhan(array $data, ?array $lama): array
     } elseif ($lama && (int) $data['jumlah'] < pemenuhan_kebutuhan($lama)['terisi']) {
         $galat['jumlah'] = 'Tidak bisa kurang dari ' . pemenuhan_kebutuhan($lama)['terisi'] . ' unit yang sudah ada di alokasi aktif. Batalkan atau hapus alokasinya dulu.';
     }
-    if (mb_strlen($data['acuan']) > 60) {
-        $galat['acuan'] = 'Model acuan maksimal 60 karakter.';
+    // Model baru harus model inventaris dari kategori yang dipilih (model_per_kategori). Model historis/di luar inventaris
+    // yang sudah tersimpan tetap boleh selama model dan kategorinya tidak diganti, agar data lama tidak hilang saat diubah.
+    if ($data['acuan'] !== '' && !isset($galat['kategori_id'])) {
+        $historis = $lama && $data['acuan'] === $lama['acuan'] && (int) $data['kategori_id'] === (int) $lama['kategori_id'];
+        if (!$historis && !in_array($data['acuan'], model_per_kategori()[(int) $data['kategori_id']] ?? [], true)) {
+            $galat['acuan'] = 'Model tidak terdaftar di kategori ' . nama_kategori($data['kategori_id']) . '. Pilih model dari daftar atau Model bebas.';
+        }
     }
     return $galat;
 }
@@ -607,13 +607,26 @@ function keterangan_sumber(array $alokasi): string
     return 'Milik ' . nama_pengguna($alokasi['pemilik_id']);
 }
 
+// Label antarmuka status alokasi. Nilai status di PostgreSQL tetap (Direncanakan/Dikonfirmasi/Dibatalkan).
+// Rental aktif yang belum diterima secara fisik cukup satu label "Menunggu serah terima" (Direncanakan maupun
+// Dikonfirmasi; tombol Konfirmasi tetap membedakan keduanya). Setelah penerimaan dicatat, label mengikuti tahap
+// berikutnya: "Diterima dari vendor", lalu "Dikembalikan ke vendor". Hanya presentasi; status internal tetap.
 function label_status_alokasi(array $alokasi): string
 {
-    if ($alokasi['sumber'] === 'Rental') {
-        $peta = ['Direncanakan' => 'Menunggu vendor', 'Dikonfirmasi' => 'Disetujui vendor'];
-        return $peta[$alokasi['status']] ?? $alokasi['status'];
+    if ($alokasi['sumber'] === 'Rental' && $alokasi['status'] !== 'Dibatalkan') {
+        if (empty($alokasi['diterima_pada'])) {
+            return 'Menunggu serah terima';
+        }
+        return empty($alokasi['dikembalikan_vendor_pada']) ? 'Diterima dari vendor' : 'Dikembalikan ke vendor';
     }
     return $alokasi['status'];
+}
+
+function badge_status_alokasi(array $alokasi): string
+{
+    $label = label_status_alokasi($alokasi);
+    $warna = ['Menunggu serah terima' => 'Menunggu', 'Diterima dari vendor' => 'Diterima', 'Dikembalikan ke vendor' => 'Sudah Dikembalikan'];
+    return badge($warna[$label] ?? $alokasi['status'], $label);
 }
 
 function persiapan_proyek(array $proyek): array
