@@ -184,8 +184,10 @@ function kunci_pengguna_kru(int $pengguna_id): ?string
 
 // Proyek baru: kode dari sequence seq_kode_proyek, baris persiapan_proyek (relasi 1:1), dan riwayat dalam SATU transaksi.
 // Hasil: ['id' => ..., 'kode' => ...], atau null bila PIC tidak sah (tidak ada yang disimpan).
+// $isi['deadline_persiapan'] = null: batas persiapan dihitung otomatis H-1 pukul 20.00 (form selalu begini).
 function buat_proyek(array $isi, int $pembuat_id): ?array
 {
+    $isi['deadline_persiapan'] ??= deadline_otomatis($isi['mulai']);
     $hasil = sql_transaksi(function () use ($isi, $pembuat_id) {
         if (kunci_pengguna_kru($isi['pic_id']) === null) {
             return null;
@@ -211,7 +213,9 @@ function buat_proyek(array $isi, int $pembuat_id): ?array
 // bila ditolak, tidak ada yang disimpan.
 // Proyek Selesai/Dibatalkan hanya bisa dibuka kembali (status -> aktif, PIC boleh diganti bila PIC lama tidak aktif lagi);
 // data lain baru bisa diubah sesudah proyek aktif. Saat dibuka kembali, unit Studio-nya dicek bentrok ulang.
-// Hasil: ['status' => ok | tidak_ada | pic_tidak_sah | proyek_tutup | jadwal_terkunci | bentrok, 'lama' => data proyek sebelum diubah, 'jadwal' => ...].
+// Waktu mulai yang diubah harus memenuhi aturan H+1 (galat_mulai_lampau); waktu mulai tersimpan boleh dipertahankan.
+// $isi['deadline_persiapan'] = null (form): batas persiapan otomatis lewat deadline_untuk_jadwal().
+// Hasil: ['status' => ok | tidak_ada | pic_tidak_sah | proyek_tutup | mulai_lampau | jadwal_terkunci | bentrok, 'lama' => data proyek sebelum diubah, 'jadwal' => ...].
 function ubah_proyek(int $id, array $isi): array
 {
     $hasil = sql_transaksi(function () use ($id, $isi) {
@@ -220,11 +224,17 @@ function ubah_proyek(int $id, array $isi): array
             return ['status' => 'tidak_ada', 'lama' => null];
         }
         $lama = proyek_dari_baris($lama);
+        // Batas persiapan otomatis dihitung dari baris yang sudah dikunci (bukan dari nilai form).
+        $isi['deadline_persiapan'] ??= deadline_untuk_jadwal($isi['mulai'], $lama);
         if (!proyek_aktif($lama)) {
             $berubah = array_filter(['nama', 'klien', 'lokasi', 'mulai', 'selesai', 'deadline_persiapan', 'catatan'], fn ($k) => (string) $lama[$k] !== (string) $isi[$k]);
             if (!proyek_aktif($isi) || $berubah) {
                 return ['status' => 'proyek_tutup', 'lama' => $lama];
             }
+        }
+        // Aturan H+1 diperiksa ulang terhadap baris yang sudah dikunci (nilai database terbaru, bukan nilai lama dari form).
+        if (galat_mulai_lampau($isi['mulai'], $lama['mulai']) !== '') {
+            return ['status' => 'mulai_lampau', 'lama' => $lama];
         }
         $pic_baru = kunci_pengguna_kru($isi['pic_id']);
         if ($pic_baru === null) {
@@ -271,38 +281,63 @@ function ubah_proyek(int $id, array $isi): array
     return $hasil;
 }
 
-// Tambah kru. Baris proyek dikunci agar tidak bertabrakan dengan penggantian PIC; UNIQUE (proyek_id, pengguna_id)
-// + ON CONFLICT DO NOTHING mencegah baris ganda walau dua permintaan datang bersamaan.
-// Hasil: ok | tidak_ada | proyek_tutup | calon_tidak_sah | pic | sudah_ada.
-function tambah_kru(int $proyek_id, int $pengguna_id): string
+// Tambah satu atau beberapa kru dalam SATU transaksi (semua berhasil, atau tidak ada yang tersimpan).
+// Baris proyek dikunci agar tidak bertabrakan dengan penggantian PIC atau penambahan lain; setiap calon diperiksa dulu
+// (User/Kru Aktif dengan FOR SHARE, bukan PIC, belum di tim) sebelum ada yang ditulis. UNIQUE (proyek_id, pengguna_id)
+// + ON CONFLICT DO NOTHING tetap menjadi pengaman terakhir: bila tetap terjadi baris ganda, seluruh transaksi di-ROLLBACK.
+// Riwayat dicatat per anggota dengan format yang sama seperti sebelumnya. $pengguna_ids harus unik (diperiksa pemanggil).
+// Hasil: ['status' => ok | tidak_ada | proyek_tutup | calon_tidak_sah | pic | sudah_ada, 'pengguna_id' => id penyebab galat,
+//         'nama' => [nama anggota yang ditambahkan]].
+function tambah_kru_banyak(int $proyek_id, array $pengguna_ids): array
 {
-    $hasil = sql_transaksi(function () use ($proyek_id, $pengguna_id) {
-        $proyek = sql_satu('SELECT kode, status, pic_id FROM proyek WHERE id = :id FOR UPDATE', ['id' => $proyek_id]);
-        if (!$proyek) {
-            return 'tidak_ada';
-        }
-        if (!proyek_aktif($proyek)) {
-            return 'proyek_tutup';
-        }
-        $nama = kunci_pengguna_kru($pengguna_id);
-        if ($nama === null) {
-            return 'calon_tidak_sah';
-        }
-        if ((int) $proyek['pic_id'] === $pengguna_id) {
-            return 'pic';
-        }
-        $baru = sql_satu('INSERT INTO anggota_proyek (proyek_id, pengguna_id) VALUES (:proyek_id, :pengguna_id)
-                          ON CONFLICT (proyek_id, pengguna_id) DO NOTHING RETURNING id', ['proyek_id' => $proyek_id, 'pengguna_id' => $pengguna_id]);
-        if (!$baru) {
-            return 'sudah_ada';
-        }
-        catat_riwayat_proyek('Tim', $proyek['kode'], $nama . ' ditambahkan sebagai kru');
-        return 'ok';
-    });
-    if ($hasil === 'ok') {
+    $pengguna_ids = array_map('intval', $pengguna_ids);
+    sort($pengguna_ids); // urutan kunci FOR SHARE yang tetap
+    try {
+        $hasil = sql_transaksi(function () use ($proyek_id, $pengguna_ids) {
+            $proyek = sql_satu('SELECT kode, status, pic_id FROM proyek WHERE id = :id FOR UPDATE', ['id' => $proyek_id]);
+            if (!$proyek) {
+                return ['status' => 'tidak_ada'];
+            }
+            if (!proyek_aktif($proyek)) {
+                return ['status' => 'proyek_tutup'];
+            }
+            $nama = [];
+            foreach ($pengguna_ids as $pengguna_id) {
+                $nama[$pengguna_id] = kunci_pengguna_kru($pengguna_id);
+                if ($nama[$pengguna_id] === null) {
+                    return ['status' => 'calon_tidak_sah', 'pengguna_id' => $pengguna_id];
+                }
+                if ((int) $proyek['pic_id'] === $pengguna_id) {
+                    return ['status' => 'pic', 'pengguna_id' => $pengguna_id];
+                }
+                if (sql_satu('SELECT 1 FROM anggota_proyek WHERE proyek_id = :proyek_id AND pengguna_id = :pengguna_id',
+                    ['proyek_id' => $proyek_id, 'pengguna_id' => $pengguna_id])) {
+                    return ['status' => 'sudah_ada', 'pengguna_id' => $pengguna_id];
+                }
+            }
+            foreach ($nama as $pengguna_id => $n) {
+                $baru = sql_satu('INSERT INTO anggota_proyek (proyek_id, pengguna_id) VALUES (:proyek_id, :pengguna_id)
+                                  ON CONFLICT (proyek_id, pengguna_id) DO NOTHING RETURNING id', ['proyek_id' => $proyek_id, 'pengguna_id' => $pengguna_id]);
+                if (!$baru) {
+                    throw new DomainException((string) $pengguna_id); // batalkan penambahan yang sudah ditulis
+                }
+                catat_riwayat_proyek('Tim', $proyek['kode'], $n . ' ditambahkan sebagai kru');
+            }
+            return ['status' => 'ok', 'nama' => array_values($nama)];
+        });
+    } catch (DomainException $e) {
+        return ['status' => 'sudah_ada', 'pengguna_id' => (int) $e->getMessage()];
+    }
+    if ($hasil['status'] === 'ok') {
         muat_ulang_proyek();
     }
-    return $hasil;
+    return $hasil + ['pengguna_id' => null, 'nama' => []];
+}
+
+// Tambah satu kru (dipakai uji dan pemanggil lama). Hasil: ok | tidak_ada | proyek_tutup | calon_tidak_sah | pic | sudah_ada.
+function tambah_kru(int $proyek_id, int $pengguna_id): string
+{
+    return tambah_kru_banyak($proyek_id, [$pengguna_id])['status'];
 }
 
 // Lepas kru (baris anggota_proyek). PIC tidak ada di tabel ini, jadi tidak bisa dilepas lewat fungsi ini.
@@ -787,8 +822,82 @@ function pesan_jadwal_ditolak(array $jadwal): string
         . '. Ganti atau batalkan alokasi unit itu di tab Kebutuhan, atau pilih jadwal lain.';
 }
 
+// Batas persiapan barang otomatis: H-1 (satu hari KALENDER sebelum tanggal mulai, bukan mundur 24 jam) pukul 20.00 WIB.
+// Jam 20.00 mengikuti seluruh data proyek contoh (database/002_seed_demo.sql); sebelumnya tidak ada konstanta jam di kode.
+const JAM_DEADLINE_PERSIAPAN = '20:00';
+
+function deadline_otomatis(string $mulai): string
+{
+    $tanggal = DateTimeImmutable::createFromFormat('!Y-m-d', substr($mulai, 0, 10), new DateTimeZone('Asia/Jakarta'));
+    return $tanggal->modify('-1 day')->format('Y-m-d') . ' ' . JAM_DEADLINE_PERSIAPAN;
+}
+
+// Batas persiapan saat menyimpan proyek. $lama = baris proyek tersimpan (null untuk proyek baru).
+// Deadline tersimpan dipertahankan bila TANGGAL mulai tidak berubah (termasuk proyek historis dan deadline lama yang
+// bukan pukul 20.00), kecuali deadline itu jatuh setelah waktu mulai yang baru (jam mulai dimajukan): dihitung ulang agar
+// tetap memenuhi CHECK deadline_persiapan <= mulai. Selain itu dihitung ulang H-1 pukul 20.00.
+function deadline_untuk_jadwal(string $mulai, ?array $lama): string
+{
+    if ($lama && substr($lama['mulai'], 0, 10) === substr($mulai, 0, 10) && $lama['deadline_persiapan'] <= $mulai) {
+        return $lama['deadline_persiapan'];
+    }
+    return deadline_otomatis($mulai);
+}
+
+// Jam 24 jam HH:MM, 00:00–23:59. Menolak 24:00, 13:60, 8:00 (tanpa nol), detik, dan AM/PM. \z: tanpa baris baru di akhir.
+const POLA_JAM_24 = '/^([01][0-9]|2[0-3]):[0-5][0-9]\z/';
+
+// Jadwal form proyek dikirim terpisah: tanggal dari date picker native (Y-m-d) dan jam teks 24 jam (HH:MM). Tidak memakai
+// datetime-local karena tampilan jamnya (AM/PM atau 24 jam) mengikuti locale browser/perangkat. Keduanya diperiksa ketat:
+// tanggal mustahil hasil manipulasi request (misalnya 2026-02-30) ditolak, tidak digeser strtotime. $label: 'mulai'/'selesai'.
+// Hasil: ['Y-m-d H:i' (format kolom proyek yang sudah ada), ''] bila sah, atau [null, pesan galat].
+function waktu_jadwal_form(string $tanggal, string $jam, string $label): array
+{
+    if ($tanggal === '' && $jam === '') {
+        return [null, 'Isi tanggal dan jam ' . $label . '.'];
+    }
+    $t = DateTimeImmutable::createFromFormat('!Y-m-d', $tanggal);
+    if ($tanggal === '') {
+        return [null, 'Isi tanggal ' . $label . '.'];
+    }
+    if (!$t || $t->format('Y-m-d') !== $tanggal) {
+        return [null, 'Tanggal ' . $label . ' tidak valid.'];
+    }
+    if ($jam === '') {
+        return [null, 'Isi jam ' . $label . ' (format 24 jam, contoh 08:00).'];
+    }
+    if (!preg_match(POLA_JAM_24, $jam)) {
+        return [null, 'Jam ' . $label . ' tidak valid. Gunakan format 24 jam HH:MM (00:00–23:59).'];
+    }
+    return [$tanggal . ' ' . $jam, ''];
+}
+
+// Tanggal mulai acara paling awal (Y-m-d): besok (H+1) dari tanggal aplikasi HARI_INI (Asia/Jakarta, lihat
+// tanggal_aplikasi()). Proyek direncanakan sebelum hari pelaksanaan agar kebutuhan, alokasi, dan persiapan sempat diatur.
+function tanggal_mulai_minimal(): string
+{
+    return date('Y-m-d', strtotime(HARI_INI . ' +1 day'));
+}
+
+// Aturan H+1 berlaku untuk waktu mulai baru atau yang diubah. $mulai_tersimpan = nilai mulai dari database (ubah proyek),
+// null untuk proyek baru. Proyek historis tetap bisa disimpan selama tanggal DAN jam mulainya sama persis dengan yang
+// tersimpan; bila tanggal atau jamnya diubah, waktu baru harus >= besok pukul 00.00. Hasil: pesan galat, atau '' bila sah.
+// Aturan yang sama dipakai pratinjau JavaScript (assets/js/app.js, galatMulai) dan diperiksa ulang di ubah_proyek().
+function galat_mulai_lampau(string $mulai, ?string $mulai_tersimpan): string
+{
+    $minimal = tanggal_mulai_minimal();
+    if (substr($mulai, 0, 10) >= $minimal || ($mulai_tersimpan !== null && substr($mulai_tersimpan, 0, 16) === substr($mulai, 0, 16))) {
+        return '';
+    }
+    if ($mulai_tersimpan === null) {
+        return 'Mulai acara paling awal besok (' . tgl($minimal) . '). Proyek perlu direncanakan sebelum hari pelaksanaan.';
+    }
+    return 'Waktu mulai baru paling awal besok (' . tgl($minimal) . '). Waktu mulai yang tersimpan (' . tgl($mulai_tersimpan, 'lengkap') . ') tetap boleh dipertahankan.';
+}
+
 // Validasi sebelum menyimpan; batasnya sama dengan kolom/CHECK di tabel proyek agar galat tampil di form, bukan 503.
-function validasi_proyek(array $data): array
+// $lama = proyek tersimpan (dibaca dari database, bukan dari form) saat mengubah proyek; null untuk proyek baru.
+function validasi_proyek(array $data, ?array $lama = null): array
 {
     $galat = [];
     foreach (['nama' => 'Nama proyek', 'klien' => 'Klien', 'lokasi' => 'Lokasi'] as $kunci => $label) {
@@ -801,21 +910,18 @@ function validasi_proyek(array $data): array
     if (mb_strlen($data['catatan']) > 300) {
         $galat['catatan'] = 'Catatan maksimal 300 karakter.';
     }
-    $mulai = waktu_valid($data['mulai']);
-    $selesai = waktu_valid($data['selesai']);
-    $deadline = waktu_valid($data['deadline_persiapan']);
+    [$mulai, $galat_mulai] = waktu_jadwal_form($data['mulai_tanggal'], $data['mulai_jam'], 'mulai');
+    [$selesai, $galat_selesai] = waktu_jadwal_form($data['selesai_tanggal'], $data['selesai_jam'], 'selesai');
+    // Batas persiapan tidak divalidasi di sini: nilainya dihitung server (deadline_otomatis / deadline_untuk_jadwal), bukan dari form.
     if (!$mulai) {
-        $galat['mulai'] = 'Isi waktu mulai.';
+        $galat['mulai'] = $galat_mulai;
+    } elseif (($pesan = galat_mulai_lampau($mulai, $lama['mulai'] ?? null)) !== '') {
+        $galat['mulai'] = $pesan;
     }
     if (!$selesai) {
-        $galat['selesai'] = 'Isi waktu selesai.';
+        $galat['selesai'] = $galat_selesai;
     } elseif ($mulai && $selesai < $mulai) {
         $galat['selesai'] = 'Waktu selesai harus setelah waktu mulai.';
-    }
-    if (!$deadline) {
-        $galat['deadline_persiapan'] = 'Isi batas persiapan.';
-    } elseif ($mulai && $deadline > $mulai) {
-        $galat['deadline_persiapan'] = 'Batas persiapan harus sebelum acara dimulai.';
     }
     $pic = preg_match('/^\d{1,9}$/', $data['pic_id']) ? cari_pengguna((int) $data['pic_id']) : null;
     if (!$pic || $pic['peran'] !== 'us' || $pic['status'] !== 'Aktif') {
@@ -834,9 +940,14 @@ function data_form_proyek(array $proyek): array
         'nama' => $proyek['nama'],
         'klien' => $proyek['klien'],
         'lokasi' => $proyek['lokasi'],
-        'mulai' => waktu_input($proyek['mulai']),
-        'selesai' => waktu_input($proyek['selesai']),
-        'deadline_persiapan' => waktu_input($proyek['deadline_persiapan']),
+        // Jadwal tersimpan 'Y-m-d H:i' (TO_CHAR HH24) dipecah untuk date picker + jam 24 jam.
+        'mulai_tanggal' => substr($proyek['mulai'], 0, 10),
+        'mulai_jam' => substr($proyek['mulai'], 11, 5),
+        'selesai_tanggal' => substr($proyek['selesai'], 0, 10),
+        'selesai_jam' => substr($proyek['selesai'], 11, 5),
+        // Hanya untuk tampilan batas persiapan (read-only) di form; tidak dikirim balik ke server.
+        '_mulai_tersimpan' => $proyek['mulai'],
+        '_deadline_tersimpan' => $proyek['deadline_persiapan'],
         'pic_id' => $proyek['pic_id'],
         'status' => $proyek['status'],
         'catatan' => $proyek['catatan'],
@@ -857,25 +968,30 @@ function simpan_proyek_dari_form(array $pengguna): void
         'nama' => input('nama'),
         'klien' => input('klien'),
         'lokasi' => input('lokasi'),
-        'mulai' => input('mulai'),
-        'selesai' => input('selesai'),
-        'deadline_persiapan' => input('deadline_persiapan'),
+        // Jadwal: tanggal (date picker) + jam 24 jam HH:MM, digabung dan diperiksa di waktu_jadwal_form().
+        'mulai_tanggal' => input('mulai_tanggal'),
+        'mulai_jam' => input('mulai_jam'),
+        'selesai_tanggal' => input('selesai_tanggal'),
+        'selesai_jam' => input('selesai_jam'),
+        // deadline_persiapan sengaja TIDAK dibaca dari request: batas persiapan dihitung server (H-1 pukul 20.00).
         'pic_id' => input('pic_id'),
         'status' => input('status'),
         'catatan' => input('catatan'),
     ];
-    $galat = validasi_proyek($data);
+    // Data tersimpan untuk tampilan batas persiapan bila form dibuka kembali karena galat.
+    $tersimpan = ['_mulai_tersimpan' => $lama['mulai'] ?? '', '_deadline_tersimpan' => $lama['deadline_persiapan'] ?? ''];
+    $galat = validasi_proyek($data, $lama);
     if ($galat) {
-        simpan_form('dialog-proyek', $data + ['id' => $id ?: ''], $galat);
+        simpan_form('dialog-proyek', $data + ['id' => $id ?: ''] + $tersimpan, $galat);
         muat_ulang();
     }
     $isi = [
         'nama' => $data['nama'],
         'klien' => $data['klien'],
         'lokasi' => $data['lokasi'],
-        'mulai' => waktu_valid($data['mulai']),
-        'selesai' => waktu_valid($data['selesai']),
-        'deadline_persiapan' => waktu_valid($data['deadline_persiapan']),
+        'mulai' => waktu_jadwal_form($data['mulai_tanggal'], $data['mulai_jam'], 'mulai')[0],
+        'selesai' => waktu_jadwal_form($data['selesai_tanggal'], $data['selesai_jam'], 'selesai')[0],
+        'deadline_persiapan' => null, // dihitung di buat_proyek() / ubah_proyek()
         'status' => $data['status'],
         'pic_id' => (int) $data['pic_id'],
         'catatan' => $data['catatan'],
@@ -888,16 +1004,20 @@ function simpan_proyek_dari_form(array $pengguna): void
             arahkan('pages/proyek.php');
         }
         if ($hasil['status'] === 'pic_tidak_sah') {
-            simpan_form('dialog-proyek', $data + ['id' => $id], $pesan_pic);
+            simpan_form('dialog-proyek', $data + ['id' => $id] + $tersimpan, $pesan_pic);
             muat_ulang();
         }
         if ($hasil['status'] === 'proyek_tutup') {
-            simpan_form('dialog-proyek', $data + ['id' => $id], ['status' => 'Proyek ' . $hasil['lama']['kode'] . ' berstatus ' . $hasil['lama']['status']
+            simpan_form('dialog-proyek', $data + ['id' => $id] + $tersimpan, ['status' => 'Proyek ' . $hasil['lama']['kode'] . ' berstatus ' . $hasil['lama']['status']
                 . '. Proyek tertutup hanya bisa dibuka kembali: ubah Status ke Draf, Dijadwalkan, atau Berlangsung tanpa mengubah data lain. Jadwal dan data lain bisa diubah setelah proyek aktif.']);
             muat_ulang();
         }
+        if ($hasil['status'] === 'mulai_lampau') {
+            simpan_form('dialog-proyek', $data + ['id' => $id] + $tersimpan, ['mulai' => galat_mulai_lampau($isi['mulai'], $hasil['lama']['mulai'])]);
+            muat_ulang();
+        }
         if (in_array($hasil['status'], ['jadwal_terkunci', 'bentrok'], true)) {
-            simpan_form('dialog-proyek', $data + ['id' => $id], [($hasil['jadwal']['dibuka'] ? 'status' : 'mulai') => pesan_jadwal_ditolak($hasil['jadwal'])]);
+            simpan_form('dialog-proyek', $data + ['id' => $id] + $tersimpan, [($hasil['jadwal']['dibuka'] ? 'status' : 'mulai') => pesan_jadwal_ditolak($hasil['jadwal'])]);
             muat_ulang();
         }
         $digeser = $hasil['jadwal']['jumlah'];
@@ -906,7 +1026,7 @@ function simpan_proyek_dari_form(array $pengguna): void
     }
     $baru = buat_proyek($isi, (int) $pengguna['id']);
     if (!$baru) {
-        simpan_form('dialog-proyek', $data + ['id' => ''], $pesan_pic);
+        simpan_form('dialog-proyek', $data + ['id' => ''] + $tersimpan, $pesan_pic);
         muat_ulang();
     }
     flash('sukses', 'Proyek ' . $baru['kode'] . ' dibuat. Lanjutkan dengan menambah tim dan kebutuhan.');

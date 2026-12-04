@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
 
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji4c_sesi');
+require __DIR__ . '/tanggal_uji.php';
 
 if (($argv[1] ?? '') === '--permintaan') {
     $r = json_decode(stream_get_contents(STDIN), true);
@@ -219,6 +220,7 @@ function proses_anak(array $arg): array
 
 function minta(string $sid, ?int $user, string $halaman, array $get = [], ?array $post = null, $csrf = true): array
 {
+    $post = form_jadwal($post);
     [$proses, $pipa] = proses_anak(['--permintaan']);
     fwrite($pipa[0], json_encode(['sid' => $sid, 'user_id' => $user, 'halaman' => $halaman, 'get' => $get, 'post' => $post, 'csrf' => $csrf]));
     fclose($pipa[0]);

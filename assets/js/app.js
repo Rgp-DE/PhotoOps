@@ -29,6 +29,314 @@
     });
   }
 
+  var BULAN_SINGKAT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+  // 'YYYY-MM-DD HH:MM' -> '9 Des 2026 · 20.00' (sama dengan tgl(..., 'lengkap') di PHP).
+  function teksWaktu(nilai) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(nilai);
+    return m ? (+m[3]) + ' ' + BULAN_SINGKAT[+m[2] - 1] + ' ' + m[1] + ' · ' + m[4] + '.' + m[5] : '';
+  }
+
+  function teksIsi(form, kunci) {
+    var el = form.querySelector('[data-isi-teks="' + kunci + '"]');
+    return el ? el.textContent.trim() : '';
+  }
+
+  // Pratinjau batas persiapan otomatis (perhitungan yang menentukan tetap di server: deadline_untuk_jadwal()).
+  // H-1 = satu hari kalender sebelum tanggal mulai (dihitung dengan tanggal UTC agar tidak bergantung zona waktu browser),
+  // pukul data-jam. Bila tanggal mulai sama dengan yang tersimpan, deadline tersimpan yang tampil (tidak dihitung ulang).
+  // Jadwal proyek = date picker native (data-jadwal-mulai / data-jadwal-setelah) + jam 24 jam tersegmentasi dalam satu
+  // .input-waktu; nilai jam 'HH:MM' ada di field hidden data-jam. Aturan jam sama dengan POLA_JAM_24 di server.
+  var POLA_JAM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  var POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
+
+  function jamPasangan(tanggal) {
+    var grup = tanggal.closest('.input-waktu');
+    return grup ? grup.querySelector('[data-jam]') : null;
+  }
+
+  // 'YYYY-MM-DDTHH:MM' dari tanggal + jam; jamCadangan dipakai bila jam belum sah; '' bila belum lengkap.
+  function nilaiJadwal(tanggal, jamCadangan) {
+    var jam = jamPasangan(tanggal);
+    var j = jam && POLA_JAM.test(jam.value) ? jam.value : (jamCadangan || '');
+    return POLA_TANGGAL.test(tanggal.value) && j ? tanggal.value + 'T' + j : '';
+  }
+
+  // Jam tersegmentasi (modal_proyek.php, .input-jam): segmen HH dan MM hanya menerima angka, maksimal dua digit; ':' adalah
+  // separator permanen (bukan bagian isian). Field hidden data-jam (dikirim sebagai mulai_jam/selesai_jam) = HH + ':' + MM
+  // apa adanya: tidak dilengkapi nol, tidak ditebak. Isian belum lengkap/tidak sah ditolak galatJadwal() dan server.
+  function segmenJam(el) {
+    var kotak = el.closest('.input-jam');
+    return { hh: kotak.querySelector('[data-segmen-jam="hh"]'), mm: kotak.querySelector('[data-segmen-jam="mm"]'), nilai: kotak.querySelector('[data-jam]') };
+  }
+
+  function susunJam(s) {
+    s.nilai.value = s.hh.value || s.mm.value ? s.hh.value + ':' + s.mm.value : '';
+  }
+
+  // Segmen diisi dari nilai jam form (Ubah proyek, form dibuka kembali karena galat) atau dikosongkan (Proyek baru).
+  function isiSegmenJam(cakupan) {
+    cakupan.querySelectorAll('.input-jam').forEach(function (kotak) {
+      var nilai = kotak.querySelector('[data-jam]');
+      var m = /^(\d{0,2}):(\d{0,2})$/.exec(nilai.value);
+      kotak.querySelector('[data-segmen-jam="hh"]').value = m ? m[1] : '';
+      kotak.querySelector('[data-segmen-jam="mm"]').value = m ? m[2] : '';
+      if (!m) {
+        nilai.value = '';
+      }
+    });
+  }
+
+  // posisi: 'pilih' = pilih seluruh isi (ketikan berikutnya menggantinya), atau posisi kursor.
+  function fokusSegmen(el, posisi) {
+    el.focus();
+    if (posisi === 'pilih') {
+      el.select();
+    } else {
+      el.setSelectionRange(posisi, posisi);
+    }
+  }
+
+  // Ketikan pada segmen: selain angka dibuang (AM/PM tidak bisa diketik). Digit ketiga pada segmen yang sudah penuh:
+  //   - jam berisi dua digit yang tidak sah (> 23, misalnya 24): digit diteruskan ke menit, sehingga '2400' tampil apa adanya
+  //     sebagai 24 : 00 lalu ditolak saat simpan (tidak diubah menjadi jam lain);
+  //   - selain itu (koreksi jam/menit yang sudah terisi): digit memulai isian baru, seperti segmen input tanggal native.
+  // Dua digit jam yang sah (00–23) -> fokus ke menit; dari menit fokus tidak pernah dipindah otomatis.
+  function ketikSegmenJam(el) {
+    var s = segmenJam(el);
+    var angka = el.value.replace(/\D/g, '');
+    if (angka.length > 2) {
+      var pos = el.selectionStart || 1;
+      var baru = /\d/.test(el.value.charAt(pos - 1)) ? el.value.charAt(pos - 1) : '';
+      var sebelum = (el.value.slice(0, pos - 1) + el.value.slice(pos)).replace(/\D/g, '').slice(0, 2);
+      if (el === s.hh && baru && +sebelum > 23) {
+        el.value = sebelum;
+        s.mm.value = baru;
+        susunJam(s);
+        fokusSegmen(s.mm, 1);
+        return;
+      }
+      angka = baru || sebelum;
+    }
+    if (el.value !== angka) {
+      el.value = angka;
+    }
+    susunJam(s);
+    if (el === s.hh && angka.length === 2 && +angka <= 23) {
+      fokusSegmen(s.mm, 'pilih');
+    }
+  }
+
+  // Panah kiri di awal menit / Backspace pada menit kosong -> kembali ke jam; panah kanan di akhir jam, ':' atau '.' -> menit.
+  function tombolSegmenJam(ev) {
+    var el = ev.target;
+    var s = segmenJam(el);
+    var diAwal = el.selectionStart === 0 && el.selectionEnd === 0;
+    var diAkhir = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+    if (el === s.mm && ((ev.key === 'Backspace' && el.value === '') || (ev.key === 'ArrowLeft' && diAwal))) {
+      ev.preventDefault();
+      fokusSegmen(s.hh, s.hh.value.length);
+    } else if (el === s.hh && ((ev.key === 'ArrowRight' && diAkhir) || ev.key === ':' || ev.key === '.')) {
+      ev.preventDefault();
+      fokusSegmen(s.mm, ev.key === 'ArrowRight' ? 0 : 'pilih');
+    }
+  }
+
+  // Tempel '09:30' atau '0930' mengisi kedua segmen apa adanya (24:00 tetap tampil lalu ditolak saat simpan). Teks lain
+  // (misalnya '8:00 PM') tidak ditempel dan diberi pesan. Satu/dua digit ditangani sebagai ketikan biasa.
+  function tempelSegmenJam(ev) {
+    var el = ev.target;
+    var teks = ((ev.clipboardData && ev.clipboardData.getData('text')) || '').trim();
+    if (/^\d{1,2}$/.test(teks)) {
+      return;
+    }
+    ev.preventDefault();
+    var m = /^(\d{2}):?(\d{2})$/.exec(teks);
+    if (!m) {
+      tampilkanGalatBidang(el, 'Tempel jam dalam format 24 jam HH:MM, contoh 09:30.');
+      return;
+    }
+    var s = segmenJam(el);
+    s.hh.value = m[1];
+    s.mm.value = m[2];
+    susunJam(s);
+    hapusGalatJadwal(el.form);
+    aturBatasJadwal(el.form);
+    fokusSegmen(s.mm, 2);
+  }
+
+  function aturDeadlineOtomatis(form, mulai) {
+    var tampil = form.querySelector('[data-deadline-otomatis]');
+    if (!tampil) {
+      return;
+    }
+    // Selama jam belum sah, pratinjau hanya memakai tanggal (jam dianggap 23:59), sama dengan modal_proyek.php.
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(nilaiJadwal(mulai, '23:59'));
+    if (!m) {
+      tampil.textContent = 'Belum ditentukan';
+      return;
+    }
+    var nilaiMulai = m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5];
+    var mulaiTersimpan = teksIsi(form, '_mulai_tersimpan');
+    var deadlineTersimpan = teksIsi(form, '_deadline_tersimpan');
+    var hasil;
+    if (mulaiTersimpan.slice(0, 10) === nilaiMulai.slice(0, 10) && deadlineTersimpan !== '' && deadlineTersimpan <= nilaiMulai) {
+      hasil = deadlineTersimpan;
+    } else {
+      var h = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1));
+      hasil = h.getUTCFullYear() + '-' + ('0' + (h.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + h.getUTCDate()).slice(-2)
+        + ' ' + (tampil.getAttribute('data-jam') || '20:00');
+    }
+    tampil.textContent = teksWaktu(hasil);
+  }
+
+  // Batas date picker jadwal mengikuti tanggal mulai: selesai tidak sebelum mulai. Batas minimal mulai (H+1) dari server ada
+  // di atribut min input tanggal mulai. Hanya bantuan pemilihan; server tetap memvalidasi.
+  function aturBatasJadwal(cakupan) {
+    cakupan.querySelectorAll('[data-jadwal-mulai]').forEach(function (mulai) {
+      var form = mulai.form;
+      if (!form) {
+        return;
+      }
+      var acuan = mulai.value || mulai.getAttribute('min') || '';
+      form.querySelectorAll('[data-jadwal-setelah]').forEach(function (el) {
+        if (acuan) {
+          el.min = acuan;
+        } else {
+          el.removeAttribute('min');
+        }
+      });
+      aturDeadlineOtomatis(form, mulai);
+    });
+  }
+
+  // 'YYYY-MM-DD...' -> '8 Nov 2026' (sama dengan tgl() di PHP).
+  function teksTanggal(nilai) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(nilai);
+    return m ? (+m[3]) + ' ' + BULAN_SINGKAT[+m[2] - 1] + ' ' + m[1] : '';
+  }
+
+  // Pemeriksaan jadwal sebelum submit. Form memakai novalidate (dibiarkan, agar waktu mulai historis yang tidak diubah tetap
+  // terkirim), sehingga atribut min saja tidak mencegah submit tanggal yang diketik manual. Aturannya sama dengan
+  // galat_mulai_lampau() dan validasi_proyek() di server; batas H+1 diambil dari atribut min yang dihitung server menurut
+  // tanggal aplikasi (bukan jam perangkat). Server tetap memvalidasi ulang. Hasil: [bidang, pesan] atau null.
+  // Isian kosong/tidak lengkap dibiarkan ke server (pesannya sudah spesifik per bidang).
+  function galatJadwal(form) {
+    var mulai = form.querySelector('[data-jadwal-mulai]');
+    if (!mulai) {
+      return null;
+    }
+    var selesai = form.querySelector('[data-jadwal-setelah]');
+    var bidang = [[mulai, 'mulai'], [selesai, 'selesai']];
+    for (var i = 0; i < bidang.length; i++) {
+      var jam = bidang[i][0] ? jamPasangan(bidang[i][0]) : null;
+      if (jam && jam.value !== '' && !POLA_JAM.test(jam.value)) {
+        // Nilai di luar rentang (jam > 23, menit > 59) didahulukan atas isian yang belum lengkap; fokus ke segmen bermasalah.
+        var s = segmenJam(jam);
+        var hhSalah = s.hh.value.length === 2 && +s.hh.value > 23;
+        var mmSalah = s.mm.value.length === 2 && +s.mm.value > 59;
+        var segmen = hhSalah || (!mmSalah && s.hh.value.length < 2) ? s.hh : s.mm;
+        return [segmen, hhSalah || mmSalah
+          ? 'Jam ' + bidang[i][1] + ' tidak valid. Gunakan format 24 jam HH:MM (00:00–23:59).'
+          : 'Jam ' + bidang[i][1] + ' belum lengkap. Isi jam (HH) dan menit (MM) dua digit, contoh 09:30.'];
+      }
+    }
+    var nilai = nilaiJadwal(mulai);
+    if (!nilai) {
+      return null;
+    }
+    var min = mulai.getAttribute('min') || '';
+    var tersimpan = teksIsi(form, '_mulai_tersimpan').replace(' ', 'T').slice(0, 16);
+    if (POLA_TANGGAL.test(min) && nilai < min + 'T00:00' && nilai !== tersimpan) {
+      return [mulai, tersimpan
+        ? 'Waktu mulai baru paling awal besok (' + teksTanggal(min) + '). Waktu mulai yang tersimpan (' + teksWaktu(tersimpan) + ') tetap boleh dipertahankan.'
+        : 'Mulai acara paling awal besok (' + teksTanggal(min) + '). Proyek perlu direncanakan sebelum hari pelaksanaan.'];
+    }
+    var nilaiSelesai = selesai ? nilaiJadwal(selesai) : '';
+    if (nilaiSelesai && nilaiSelesai < nilai) {
+      return [selesai, 'Waktu selesai harus setelah waktu mulai.'];
+    }
+    return null;
+  }
+
+  // Pesan galat dengan markup yang sama seperti pesan_galat()/attr_galat() di PHP; ditandai data-galat-klien agar hilang
+  // lagi begitu jadwal diubah.
+  function tampilkanGalatBidang(el, pesan) {
+    var bidang = el.closest('.bidang') || el.parentNode;
+    // Segmen jam tidak punya name: kuncinya diambil dari input tanggal pasangannya (mulai_tanggal -> galat-mulai).
+    var sumber = el.name ? el : (el.closest('.input-waktu') || bidang).querySelector('[name]');
+    var id = 'galat-' + sumber.name.replace(/_(tanggal|jam)$/, '');
+    bidang.querySelectorAll('.galat').forEach(function (lama) {
+      lama.remove();
+    });
+    var p = document.createElement('p');
+    p.className = 'galat';
+    p.id = id;
+    p.setAttribute('data-galat-klien', '');
+    p.textContent = pesan;
+    bidang.appendChild(p);
+    el.setAttribute('aria-invalid', 'true');
+    el.setAttribute('aria-describedby', id);
+    el.focus();
+  }
+
+  function hapusGalatJadwal(form) {
+    form.querySelectorAll('.galat[data-galat-klien]').forEach(function (p) {
+      form.querySelectorAll('[aria-describedby="' + p.id + '"]').forEach(function (el) {
+        el.removeAttribute('aria-invalid');
+        el.removeAttribute('aria-describedby');
+      });
+      p.remove();
+    });
+  }
+
+  // Modal Tambah anggota tim: pencarian nama di browser (tanpa request), hitungan pilihan, dan tombol "Tambah N anggota".
+  // Anggota yang tercentang tetap terkirim walau barisnya tersembunyi oleh pencarian.
+  function perbaruiPilihAnggota(wadah) {
+    var form = wadah.closest('form');
+    var n = wadah.querySelectorAll('input[name="pengguna_id[]"]:checked').length;
+    var jumlah = wadah.querySelector('[data-jumlah-terpilih]');
+    if (jumlah) {
+      jumlah.textContent = n + ' dipilih';
+    }
+    var tombol = form ? form.querySelector('[data-tombol-anggota]') : null;
+    if (tombol) {
+      tombol.disabled = n === 0;
+      tombol.textContent = n > 0 ? 'Tambah ' + n + ' anggota' : 'Tambah anggota';
+    }
+  }
+
+  function saringAnggota(wadah) {
+    var cari = wadah.querySelector('[data-cari-anggota]');
+    var kata = cari ? cari.value.trim().toLowerCase() : '';
+    var tampil = 0;
+    wadah.querySelectorAll('[data-nama]').forEach(function (baris) {
+      var cocok = kata === '' || baris.getAttribute('data-nama').indexOf(kata) !== -1;
+      baris.hidden = !cocok;
+      if (cocok) {
+        tampil++;
+      }
+    });
+    var kosongCari = wadah.querySelector('[data-cari-kosong]');
+    if (kosongCari) {
+      kosongCari.hidden = tampil !== 0;
+    }
+  }
+
+  function resetPilihAnggota(dialog) {
+    dialog.querySelectorAll('[data-pilih-anggota]').forEach(function (wadah) {
+      var cari = wadah.querySelector('[data-cari-anggota]');
+      if (cari) {
+        cari.value = '';
+      }
+      wadah.querySelectorAll('input[name="pengguna_id[]"]').forEach(function (k) {
+        k.checked = false;
+      });
+      saringAnggota(wadah);
+      perbaruiPilihAnggota(wadah);
+    });
+  }
+
   function isiForm(dialog, data) {
     var form = dialog.querySelector('form');
     if (!form) {
@@ -40,7 +348,9 @@
       }
       var nama = el.name.replace(/\[\]$/, '');
       var ada = Object.prototype.hasOwnProperty.call(data, nama);
-      if (el.type === 'hidden' && !ada && nama !== 'id') {
+      // Field hidden dipertahankan bila tidak ada di data, kecuali nilai jam tersegmentasi (data-jam): dikosongkan untuk
+      // Proyek baru agar jam proyek yang terakhir diubah tidak terbawa.
+      if (el.type === 'hidden' && !ada && nama !== 'id' && !el.hasAttribute('data-jam')) {
         return;
       }
       var nilai = ada ? data[nama] : (el.getAttribute('data-bawaan') || '');
@@ -86,6 +396,12 @@
     } else {
       perbaruiSaat(dialog);
     }
+    isiSegmenJam(dialog);
+    aturBatasJadwal(dialog);
+    dialog.querySelectorAll('[data-pilih-anggota]').forEach(function (wadah) {
+      saringAnggota(wadah);
+      perbaruiPilihAnggota(wadah);
+    });
     pemicuTerakhir = pemicu || document.activeElement;
     dialog.showModal();
     var fokus = dialog.querySelector('[aria-invalid="true"], [autofocus], .dialog-badan input:not([type="hidden"]):not([disabled]), .dialog-badan select, .dialog-badan textarea');
@@ -201,10 +517,46 @@
     }
   });
 
+  // Klik pada kotak jam di luar segmen (separator, tepi) memfokuskan segmen jam, atau menit bila jam sudah dua digit.
+  document.addEventListener('click', function (ev) {
+    var kotak = ev.target.closest && ev.target.closest('.input-jam');
+    if (kotak && !ev.target.hasAttribute('data-segmen-jam')) {
+      var s = segmenJam(kotak.querySelector('[data-segmen-jam]'));
+      fokusSegmen(s.hh.value.length < 2 ? s.hh : s.mm, 'pilih');
+    }
+  });
+
+  document.addEventListener('paste', function (ev) {
+    if (ev.target.hasAttribute && ev.target.hasAttribute('data-segmen-jam')) {
+      tempelSegmenJam(ev);
+    }
+  });
+
+  document.addEventListener('input', function (ev) {
+    if (!ev.target.hasAttribute) {
+      return;
+    }
+    if (ev.target.hasAttribute('data-segmen-jam')) {
+      ketikSegmenJam(ev.target);
+    }
+    if ((ev.target.hasAttribute('data-jadwal-mulai') || ev.target.hasAttribute('data-segmen-jam')) && ev.target.form) {
+      aturBatasJadwal(ev.target.form);
+    }
+    if ((ev.target.hasAttribute('data-jadwal-mulai') || ev.target.hasAttribute('data-jadwal-setelah') || ev.target.hasAttribute('data-segmen-jam')) && ev.target.form) {
+      hapusGalatJadwal(ev.target.form);
+    }
+    if (ev.target.hasAttribute('data-cari-anggota')) {
+      saringAnggota(ev.target.closest('[data-pilih-anggota]'));
+    }
+  });
+
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.form && el.name) {
       perbaruiSaat(el.form);
+    }
+    if (el.hasAttribute('data-jadwal-mulai') && el.form) {
+      aturBatasJadwal(el.form);
     }
     if (el.hasAttribute('data-kirim-otomatis') && el.form) {
       el.form.submit();
@@ -218,9 +570,19 @@
     if (persiapan) {
       hitungPersiapan(persiapan);
     }
+    var pilihAnggota = el.closest('[data-pilih-anggota]');
+    if (pilihAnggota && el.type === 'checkbox') {
+      perbaruiPilihAnggota(pilihAnggota);
+    }
   });
 
   document.addEventListener('submit', function (ev) {
+    var salah = galatJadwal(ev.target);
+    if (salah) {
+      ev.preventDefault();
+      tampilkanGalatBidang(salah[0], salah[1]);
+      return;
+    }
     var tombol = ev.target.querySelector('[type="submit"]');
     if (tombol) {
       setTimeout(function () {
@@ -233,10 +595,18 @@
     if (ev.key === 'Escape' && body.classList.contains('menu-terbuka')) {
       aturSidebar(false);
     }
+    // Enter di kotak pencarian anggota tidak mengirim form (yang dikirim hanya pilihan centang).
+    if (ev.key === 'Enter' && ev.target.hasAttribute && ev.target.hasAttribute('data-cari-anggota')) {
+      ev.preventDefault();
+    }
+    if (ev.target.hasAttribute && ev.target.hasAttribute('data-segmen-jam')) {
+      tombolSegmenJam(ev);
+    }
   });
 
   document.querySelectorAll('dialog').forEach(function (dialog) {
     dialog.addEventListener('close', function () {
+      resetPilihAnggota(dialog);
       if (pemicuTerakhir && typeof pemicuTerakhir.focus === 'function') {
         pemicuTerakhir.focus();
       }

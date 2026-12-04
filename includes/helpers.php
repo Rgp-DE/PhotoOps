@@ -442,10 +442,11 @@ function dialog_buka(string $id, string $judul, string $sub = '', string $kelas 
     return $html . '<div class="dialog-badan">';
 }
 
-function dialog_tutup(string $tombol, string $kelas = 'btn'): string
+// $atribut: atribut tambahan tombol kirim yang sudah aman (ditulis kode, bukan input pengguna), mis. ' data-tombol-anggota disabled'.
+function dialog_tutup(string $tombol, string $kelas = 'btn', string $atribut = ''): string
 {
     lingkup_form('');
-    return '</div><div class="dialog-kaki"><button type="button" class="btn btn-sekunder" data-tutup>Batal</button><button type="submit" class="' . e($kelas) . '">' . e($tombol) . '</button></div></form></dialog>';
+    return '</div><div class="dialog-kaki"><button type="button" class="btn btn-sekunder" data-tutup>Batal</button><button type="submit" class="' . e($kelas) . '"' . $atribut . '>' . e($tombol) . '</button></div></form></dialog>';
 }
 
 function kosong(string $judul, string $pesan, string $aksi = ''): string

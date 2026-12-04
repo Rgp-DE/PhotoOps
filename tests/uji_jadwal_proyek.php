@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
 
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_ujijd_sesi');
+require __DIR__ . '/tanggal_uji.php';
 
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
 if (($argv[1] ?? '') === '--permintaan') {
@@ -169,6 +170,7 @@ function proses_anak(array $arg): array
 
 function minta(string $sid, ?int $user, string $halaman, array $get = [], ?array $post = null, $csrf = true): array
 {
+    $post = form_jadwal($post);
     [$proses, $pipa] = proses_anak(['--permintaan']);
     fwrite($pipa[0], json_encode(['sid' => $sid, 'user_id' => $user, 'halaman' => $halaman, 'get' => $get, 'post' => $post, 'csrf' => $csrf]));
     fclose($pipa[0]);
@@ -323,9 +325,14 @@ cek('J04a jadwal yang bentrok dengan Beta ditolak dengan pesan yang menyebut uni
     str_contains($h['galat'], 'bentrok') && str_contains($h['galat'], $K1 . ' sudah dipesan ' . proyek_db($pB)['kode']), $h['galat']);
 cek('J04b penolakan = rollback penuh: proyek (termasuk nama), alokasi, dan riwayat tidak berubah',
     proyek_db($pA) === $sebelum_p && rentang_alokasi_db($pA) === $sebelum_a && (int) satu('SELECT COUNT(*) FROM riwayat_aktivitas') === $riwayat_sebelum);
+// Sejak FIX-01 batas persiapan dihitung server (H-1 pukul 20.00): nilai deadline dari form diabaikan.
 $h = ubah_proyek_form($pA, ['deadline_persiapan' => '2027-09-10T20:00']);
-cek('J05a batas persiapan dimajukan ke 10 Sep (rentang mulai ikut maju) bentrok dengan Delta -> ditolak',
-    str_contains($h['galat'], proyek_db($pD)['kode']) && proyek_db($pA)['deadline'] === '2027-09-12 20:00', $h['galat']);
+cek('J05a (FIX-01) deadline manual dari form diabaikan: deadline dan alokasi tetap, tidak ada bentrok',
+    proyek_db($pA)['deadline'] === '2027-09-12 20:00' && rentang_alokasi_db($pA) === $sebelum_a && str_contains($h['pesan'], 'diperbarui'), $h['pesan']);
+// Aturan bentrok berdasarkan rentang batas persiapan tetap berlaku di ubah_proyek() (deadline eksplisit, mis. data lama).
+$r = fungsi(['jadwal', (string) $pA, '2027-09-13 08:00', '2027-09-14 17:00', '2027-09-10 20:00']);
+cek('J05a\' batas persiapan dimajukan ke 10 Sep (rentang mulai ikut maju) bentrok dengan Delta -> ditolak di ubah_proyek()',
+    $r === 'bentrok' && proyek_db($pA)['deadline'] === '2027-09-12 20:00' && rentang_alokasi_db($pA) === $sebelum_a, $r);
 $h = ubah_proyek_form($pA, ['mulai' => '2027-09-13T10:00', 'selesai' => '2027-09-14T21:00']);
 cek('J05b ubah jam saja (tanggal sama): diterima, alokasi tidak disentuh, tidak ada log penyesuaian alokasi baru',
     proyek_db($pA)['mulai'] === '2027-09-13 10:00' && rentang_alokasi_db($pA) === $sebelum_a && riwayat_baru('Alokasi', 'Jadwal % alokasi disesuaikan%') === 1

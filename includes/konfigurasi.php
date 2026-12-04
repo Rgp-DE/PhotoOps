@@ -4,11 +4,9 @@ defined('ROOT') || exit;
 // Konfigurasi lingkungan PhotoOps dari environment variable.
 //   PHOTOOPS_ENV=production   mode produksi (Vercel/container): error tidak ditampilkan, database & session wajib dari
 //                             environment, cookie Secure, tanggal nyata. Tanpa variabel ini = mode development lokal.
-//   PHOTOOPS_TANGGAL_DEMO     tanggal simulasi YYYY-MM-DD (opsional, untuk demo dengan data contoh).
+//   PHOTOOPS_TANGGAL_DEMO     tanggal simulasi YYYY-MM-DD (opsional, untuk demo dengan data contoh). Harus diaktifkan
+//                             secara eksplisit; suite uji mengisinya sendiri (tests/tanggal_uji.php).
 // Kredensial tidak pernah ditulis di kode; lihat includes/koneksi.php dan config/database.example.php.
-
-// Tanggal data contoh (database/002_seed_demo.sql). Dipakai development lokal dan suite uji agar hasilnya deterministik.
-const TANGGAL_DEMO_LOKAL = '2026-11-07';
 
 function env_photoops(string $nama): ?string
 {
@@ -45,10 +43,9 @@ function terapkan_mode_error(): void
     ini_set('log_errors', '1');
 }
 
-// Tanggal "hari ini" aplikasi (Asia/Jakarta):
-//   1. PHOTOOPS_TANGGAL_DEMO bila diisi (mode demo, termasuk di produksi);
-//   2. produksi: tanggal nyata;
-//   3. development lokal: tanggal data contoh, sehingga tampilan dan suite uji tetap sama seperti sebelumnya.
+// Tanggal "hari ini" aplikasi:
+//   1. PHOTOOPS_TANGGAL_DEMO bila diisi secara eksplisit (mode demo/uji, termasuk di produksi);
+//   2. selain itu tanggal nyata zona Asia/Jakarta, baik di development lokal maupun produksi.
 function tanggal_aplikasi(): string
 {
     $demo = env_photoops('PHOTOOPS_TANGGAL_DEMO');
@@ -59,5 +56,5 @@ function tanggal_aplikasi(): string
         }
         return $demo;
     }
-    return mode_produksi() ? date('Y-m-d') : TANGGAL_DEMO_LOKAL;
+    return (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('Y-m-d');
 }

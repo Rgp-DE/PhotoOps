@@ -16,12 +16,17 @@ if (PHP_SAPI !== 'cli') {
 
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji3a_sesi');
+require __DIR__ . '/tanggal_uji.php';
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
 // ---------------------------------------------------------------------------------------------
 if (($argv[1] ?? '') === '--permintaan') {
     $r = json_decode(stream_get_contents(STDIN), true);
+    // Request seperti development normal: tanpa tanggal simulasi, sehingga aplikasi memakai tanggal nyata Asia/Jakarta.
+    if (!empty($r['tanggal_nyata'])) {
+        putenv('PHOTOOPS_TANGGAL_DEMO');
+    }
     error_reporting(E_ALL);
     ini_set('display_errors', '1');
     ini_set('session.save_path', FOLDER_SESI);
@@ -123,6 +128,8 @@ if (($argv[1] ?? '') === '--fungsi') {
         echo json_encode($kode);
     } elseif ($jenis === 'tambah_kru') {
         echo json_encode(tambah_kru((int) $argv[3], (int) $argv[4]));
+    } elseif ($jenis === 'tambah_banyak') {
+        echo json_encode(tambah_kru_banyak((int) $argv[3], array_map('intval', explode(',', $argv[4])))['status']);
     } elseif (str_starts_with($jenis, 'rollback_')) {
         // pengguna_id 99999 tidak ada: INSERT riwayat_aktivitas melanggar FOREIGN KEY -> seluruh transaksi harus ROLLBACK.
         $_SESSION['user_id'] = 99999;
@@ -135,6 +142,8 @@ if (($argv[1] ?? '') === '--fungsi') {
                     + array_intersect_key($p, array_flip(['klien', 'lokasi', 'mulai', 'selesai', 'catatan'])));
             } elseif ($jenis === 'rollback_tambah') {
                 tambah_kru((int) $argv[3], (int) $argv[4]);
+            } elseif ($jenis === 'rollback_tambah_banyak') {
+                tambah_kru_banyak((int) $argv[3], array_map('intval', explode(',', $argv[4])));
             } else {
                 lepas_kru((int) $argv[3], (int) $argv[4]);
             }
@@ -151,6 +160,11 @@ if (($argv[1] ?? '') === '--fungsi') {
         echo json_encode(deadline_saat_konfirmasi(konteks_log_proyek(), $proyek, $id_log));
     } elseif ($jenis === 'id_proyek') {
         echo json_encode(id_proyek_pengguna((int) $argv[3]));
+    } elseif ($jenis === 'ubah_mulai') {
+        // FIX-01: ubah_proyek() dipanggil langsung (tanpa validasi form) dengan waktu mulai baru $argv[4].
+        $p = cari_proyek((int) $argv[3]);
+        $isi = array_intersect_key($p, array_flip(['nama', 'klien', 'lokasi', 'selesai', 'deadline_persiapan', 'status', 'pic_id', 'catatan']));
+        echo json_encode(ubah_proyek($p['id'], ['mulai' => $argv[4]] + $isi)['status']);
     }
     exit;
 }
@@ -226,10 +240,13 @@ function proses_anak(array $arg): array
 }
 
 // Satu request halaman. $csrf: true = token benar, false = tanpa token, string = token salah.
-function minta(string $sid, ?int $user, string $halaman, array $get = [], ?array $post = null, $csrf = true): array
+// $tanggal_nyata: request tanpa PHOTOOPS_TANGGAL_DEMO (seperti development normal), bukan tanggal uji.
+function minta(string $sid, ?int $user, string $halaman, array $get = [], ?array $post = null, $csrf = true, bool $tanggal_nyata = false): array
 {
+    $post = form_jadwal($post);
     [$proses, $pipa] = proses_anak(['--permintaan']);
-    fwrite($pipa[0], json_encode(['sid' => $sid, 'user_id' => $user, 'halaman' => $halaman, 'get' => $get, 'post' => $post, 'csrf' => $csrf]));
+    fwrite($pipa[0], json_encode(['sid' => $sid, 'user_id' => $user, 'halaman' => $halaman, 'get' => $get, 'post' => $post, 'csrf' => $csrf,
+        'tanggal_nyata' => $tanggal_nyata]));
     fclose($pipa[0]);
     $keluar = stream_get_contents($pipa[1]);
     $galat = stream_get_contents($pipa[2]);
@@ -288,7 +305,7 @@ function jumlah_uji(): int
     return (int) satu("SELECT COUNT(*) FROM proyek WHERE nama LIKE 'UJI3A%'");
 }
 
-// Isian form proyek (format input datetime-local seperti dari browser).
+// Isian form proyek. 'mulai'/'selesai' ditulis 'Y-m-dTH:i'; minta() memecahnya menjadi tanggal + jam 24 jam (form_jadwal).
 function form_proyek(array $ubah = []): array
 {
     return $ubah + ['aksi' => 'simpan_proyek', 'id' => '', 'nama' => 'UJI3A Proyek', 'klien' => 'Klien Uji', 'lokasi' => 'Malang',
@@ -342,7 +359,6 @@ $tidak_valid = [
     'klien kosong' => ['klien' => ''],
     'catatan 301 karakter' => ['catatan' => str_repeat('c', 301)],
     'selesai sebelum mulai' => ['selesai' => '2026-11-21T07:00'],
-    'deadline setelah mulai' => ['deadline_persiapan' => '2026-11-21T09:00'],
     'status tidak sah' => ['status' => 'Ditunda'],
     'PIC Petugas Inventaris' => ['pic_id' => '2'],
     'PIC tidak ada' => ['pic_id' => '99999'],
@@ -483,10 +499,11 @@ $konf = (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Persiap
 cek('Q15a persiapan proyek PostgreSQL dikonfirmasi; log konfirmasi mencatat batas persiapan saat itu',
     str_contains($h['pesan'], 'dikonfirmasi selesai') && $konf === 1
     && satu('SELECT dikonfirmasi_pada FROM persiapan_proyek WHERE proyek_id = :p', ['p' => $pid1]) !== null, $h['pesan']);
-$h = minta('admin', SA, $D, ['id' => (string) $pid1], form_dari_db(proyek_db('UJI3A Satu'), ['deadline_persiapan' => '2026-11-01T20:00']));
-cek('Q15b deadline diubah lebih awal + riwayat "Deadline persiapan diubah" (lama -> baru) di PostgreSQL',
-    proyek_db('UJI3A Satu')['deadline_persiapan'] === '2026-11-01 20:00'
-    && (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Proyek' AND objek LIKE :o AND keterangan = 'Deadline persiapan diubah' AND lama = '2026-11-20 20:00' AND baru = '2026-11-01 20:00'", ['o' => $p1['kode'] . ' %']) === 1, $h['pesan']);
+// Sejak FIX-01 batas persiapan tidak diisi manual: deadline berubah karena tanggal mulai dimajukan (21 -> 10 Nov).
+$h = minta('admin', SA, $D, ['id' => (string) $pid1], form_dari_db(proyek_db('UJI3A Satu'), ['mulai' => '2026-11-10T08:00', 'selesai' => '2026-11-10T17:00']));
+cek('Q15b tanggal mulai dimajukan -> deadline otomatis lebih awal + riwayat "Deadline persiapan diubah" (lama -> baru) di PostgreSQL',
+    proyek_db('UJI3A Satu')['deadline_persiapan'] === '2026-11-09 20:00'
+    && (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Proyek' AND objek LIKE :o AND keterangan = 'Deadline persiapan diubah' AND lama = '2026-11-20 20:00' AND baru = '2026-11-09 20:00'", ['o' => $p1['kode'] . ' %']) === 1, $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
 $h = minta('admin', SA, 'pages/riwayat.php');
 $pos = strpos($h['html'], 'Persiapan Dikonfirmasi Selesai · ' . $p1['kode']);
 $baris = $pos === false ? '' : substr($h['html'], $pos, (strpos($h['html'], '</li>', $pos) ?: $pos + 1500) - $pos);
@@ -504,7 +521,8 @@ $p2 = proyek_db('UJI3A Dua');
 minta('admin', SA, $D, ['id' => (string) $p2['id']], ['aksi' => 'simpan_kebutuhan', 'id' => '', 'nama' => 'Kamera utama', 'acuan' => '', 'kategori_id' => '1', 'jumlah' => '1']);
 $h = minta('admin', SA, $D, ['id' => (string) $p2['id']]);
 $sebelum = bersih($h) && !str_contains($h['html'], 'Lewat deadline');
-minta('admin', SA, $D, ['id' => (string) $p2['id']], form_dari_db($p2, ['deadline_persiapan' => '2026-11-01T20:00']));
+// Deadline lampau tidak bisa lagi dibuat lewat form (FIX-01), jadi disimulasikan seperti data lama langsung di database.
+jalankan("UPDATE proyek SET deadline_persiapan = '2026-11-01 20:00' WHERE id = :i", ['i' => $p2['id']]);
 $h = minta('admin', SA, $D, ['id' => (string) $p2['id']]);
 cek('Q16 status "Lewat deadline" mengikuti deadline terbaru (sebelum: tidak, sesudah: ya)', $sebelum && bersih($h) && str_contains($h['html'], 'Lewat deadline'));
 
@@ -560,6 +578,296 @@ $h = minta('sesiLama', SA, $L);
 $s = json_decode(anak(['--periksa-sesi', 'sesiLama', '11']), true);
 cek('Q20a session lama dibuang: tanpa salinan proyek/anggota (sejak 4C tidak ada data bisnis di session)', ($s['versi'] ?? null) === null && !$s['ada_proyek'] && !$s['ada_anggota'] && bersih($h));
 cek('Q20b kebutuhan session yang merujuk proyek buatan session (#11) ikut dibuang', ($s['kebutuhan_proyek_11'] ?? -1) === 0 && !str_contains($h['html'], 'Proyek Buatan Session'));
+
+echo "\n== F. FIX-01 tanggal mulai acara paling awal besok (H+1)\n";
+// Tanggal aplikasi uji = TANGGAL_UJI 2026-11-07 (diaktifkan eksplisit, tests/tanggal_uji.php), jadi besok = 2026-11-08.
+$hari_ini = TANGGAL_UJI;
+$besok = '2026-11-08';
+$kemarin = '2026-11-06';
+$jadwal_besok = ['mulai' => $besok . 'T08:00', 'selesai' => $besok . 'T17:00', 'deadline_persiapan' => $hari_ini . 'T20:00'];
+foreach ([
+    'mulai hari ini' => ['mulai' => $hari_ini . 'T10:00', 'selesai' => $hari_ini . 'T17:00', 'deadline_persiapan' => $hari_ini . 'T08:00'],
+    'mulai kemarin' => ['mulai' => $kemarin . 'T08:00', 'selesai' => $kemarin . 'T17:00', 'deadline_persiapan' => '2026-11-05T20:00'],
+    'mulai tahun lalu' => ['mulai' => '2025-11-08T08:00', 'selesai' => '2025-11-08T17:00', 'deadline_persiapan' => '2025-11-07T20:00'],
+] as $ket => $jadwal) {
+    $awal = jumlah_uji();
+    $h = minta('admin', SA, $L, [], form_proyek($jadwal + ['nama' => 'UJI3A Lampau']));
+    cek('F01 proyek baru ' . $ket . ' ditolak di server dengan pesan pada Mulai acara', bersih($h) && jumlah_uji() === $awal
+        && str_contains($h['form']['galat']['mulai'] ?? '', 'paling awal besok'), implode(' ', $h['form']['galat'] ?? []) . ' ' . $h['pesan']);
+}
+foreach (['tanggal mustahil 2026-02-30' => '2026-02-30', 'teks bebas' => 'besok pagi', 'format lain' => '08/11/2026'] as $ket => $nilai) {
+    $awal = jumlah_uji();
+    $h = minta('admin', SA, $L, [], form_proyek(['mulai_tanggal' => $nilai, 'mulai_jam' => '08:00', 'nama' => 'UJI3A Manipulasi']));
+    cek('F01 manipulasi request (' . $ket . ') ditolak', jumlah_uji() === $awal && ($h['form']['galat']['mulai'] ?? '') === 'Tanggal mulai tidak valid.', implode(' ', $h['form']['galat'] ?? []));
+}
+$h = minta('admin', SA, $L, [], form_proyek($jadwal_besok + ['nama' => 'UJI3A Besok']));
+$pb = proyek_db('UJI3A Besok');
+cek('F02 proyek baru mulai besok dengan batas persiapan hari ini (H-1) diterima', $pb !== null
+    && satu("SELECT TO_CHAR(mulai, 'YYYY-MM-DD HH24:MI') || '|' || TO_CHAR(deadline_persiapan, 'YYYY-MM-DD HH24:MI') FROM proyek WHERE id = :i", ['i' => $pb['id']]) === $besok . ' 08:00|' . $hari_ini . ' 20:00', $h['pesan']);
+$h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Deadline Manipulasi', 'deadline_persiapan' => $besok . 'T09:00'] + $jadwal_besok));
+$pm = proyek_db('UJI3A Deadline Manipulasi');
+cek('F03 nilai batas persiapan dari request (setelah mulai) diabaikan: server menyimpan H-1 pukul 20.00',
+    $pm !== null && $pm['deadline_persiapan'] === $hari_ini . ' 20:00' && str_contains($h['pesan'], $pm['kode'] . ' dibuat'), ($pm['deadline_persiapan'] ?? '-') . ' ' . $h['pesan']);
+$h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Selesai Dulu', 'selesai' => $besok . 'T07:00'] + $jadwal_besok));
+cek('F04 selesai sebelum mulai tetap ditolak', proyek_db('UJI3A Selesai Dulu') === null && ($h['form']['galat']['selesai'] ?? '') === 'Waktu selesai harus setelah waktu mulai.');
+$h = minta('formBaru', SA, $L);
+preg_match('/<output id="proyek-deadline".*?<\/output>/s', $h['html'], $m_out);
+cek('F05 date picker Mulai acara dibatasi min besok (dari server), selesai ditautkan ke mulai, batas persiapan read-only tanpa input',
+    bersih($h) && preg_match('/id="proyek-mulai" name="mulai_tanggal" type="date" min="' . $besok . '"[^>]*data-jadwal-mulai/', $h['html']) === 1
+    && preg_match('/id="proyek-selesai" name="selesai_tanggal" type="date"[^>]*data-jadwal-setelah/', $h['html']) === 1
+    && preg_match('/<output id="proyek-deadline"[^>]*data-deadline-otomatis[^>]*>Belum ditentukan<\/output>/', $h['html']) === 1
+    && !str_contains($h['html'], 'name="deadline_persiapan"') && str_contains($h['html'], 'Ditentukan otomatis berdasarkan H-1 tanggal mulai acara.'), ($m_out[0] ?? 'tanpa output') . ' ' . substr(strip_tags($h['mentah']), 0, 300));
+
+// Proyek historis (tanggal mulai sudah lewat), dibuat langsung di database seperti data lama.
+jalankan("INSERT INTO proyek (kode, nama, klien, lokasi, mulai, selesai, deadline_persiapan, status, pic_id, catatan, dibuat_oleh)
+          VALUES ('UJI-HIST', 'UJI3A Historis', 'Klien Uji', 'Malang', '2026-11-06 08:00', '2026-11-08 17:00', '2026-11-05 20:00', 'Berlangsung', 3, '', 1)");
+$ph = proyek_db('UJI3A Historis');
+jalankan('INSERT INTO persiapan_proyek (proyek_id) VALUES (:p)', ['p' => $ph['id']]);
+$mulai_h = fn () => satu("SELECT TO_CHAR(mulai, 'YYYY-MM-DD HH24:MI') FROM proyek WHERE id = :i", ['i' => $ph['id']]);
+$h = minta('admin', SA, $D, ['id' => (string) $ph['id']], form_dari_db($ph, ['catatan' => 'Catatan baru', 'lokasi' => 'Batu']));
+cek('F06 proyek historis: data lain diperbarui tanpa mengubah tanggal mulai lama -> tersimpan',
+    satu('SELECT catatan || \'|\' || lokasi FROM proyek WHERE id = :i', ['i' => $ph['id']]) === 'Catatan baru|Batu' && $mulai_h() === '2026-11-06 08:00'
+    && proyek_db('UJI3A Historis')['deadline_persiapan'] === '2026-11-05 20:00', $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
+foreach (['jam pada tanggal lampau yang sama' => $kemarin . 'T09:30', 'tanggal lampau lain' => '2026-11-05T08:00', 'hari ini' => $hari_ini . 'T08:00'] as $ket => $nilai) {
+    $h = minta('admin', SA, $D, ['id' => (string) $ph['id']], form_dari_db($ph, ['mulai' => $nilai]));
+    cek('F07 proyek historis: waktu mulai diubah (' . $ket . ') divalidasi ulang dan ditolak, data tidak berubah', $mulai_h() === '2026-11-06 08:00'
+        && str_contains($h['form']['galat']['mulai'] ?? '', 'paling awal besok (8 Nov 2026)') && str_contains($h['form']['galat']['mulai'] ?? '', '(6 Nov 2026 · 08.00) tetap boleh dipertahankan'),
+        implode(' ', $h['form']['galat'] ?? []));
+}
+$r = json_decode(anak(['--fungsi', 'ubah_mulai', (string) $ph['id'], $kemarin . ' 09:30']), true);
+cek('F09 ubah_proyek() sendiri (di dalam transaksi, terhadap baris terkunci) menolak waktu mulai baru sebelum besok, termasuk jam lain di tanggal lampau',
+    $r === 'mulai_lampau' && $mulai_h() === '2026-11-06 08:00', json_encode($r));
+$h = minta('admin', SA, $D, ['id' => (string) $ph['id']], form_dari_db($ph, $jadwal_besok));
+cek('F10 proyek historis: tanggal mulai dipindah ke besok diterima, deadline otomatis hari ini pukul 20.00 (boleh hari ini)',
+    $mulai_h() === $besok . ' 08:00' && proyek_db('UJI3A Historis')['deadline_persiapan'] === $hari_ini . ' 20:00',$h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
+// Aturan status tetap: proyek tertutup dengan tanggal lampau hanya bisa dibuka kembali tanpa mengubah data lain.
+jalankan("UPDATE proyek SET status = 'Selesai', mulai = '2026-11-01 08:00', selesai = '2026-11-01 17:00', deadline_persiapan = '2026-10-31 20:00' WHERE id = :i", ['i' => $ph['id']]);
+$h = minta('admin', SA, $D, ['id' => (string) $ph['id']], form_dari_db($ph, ['mulai' => $besok . 'T08:00', 'selesai' => $besok . 'T17:00']));
+cek('F11 proyek Selesai: jadwal tidak bisa diubah walau tanggal baru >= besok (aturan status tetap)', $mulai_h() === '2026-11-01 08:00'
+    && str_contains($h['form']['galat']['status'] ?? '', 'hanya bisa dibuka kembali'), implode(' ', $h['form']['galat'] ?? []));
+$h = minta('admin', SA, $D, ['id' => (string) $ph['id']], form_dari_db($ph, ['status' => 'Dijadwalkan']));
+cek('F12 proyek Selesai bertanggal lampau tetap bisa dibuka kembali (tanggal tidak diubah, deadline historis tetap)',
+    proyek_db('UJI3A Historis')['status'] === 'Dijadwalkan' && $mulai_h() === '2026-11-01 08:00' && proyek_db('UJI3A Historis')['deadline_persiapan'] === '2026-10-31 20:00',
+    $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
+
+// Development normal (tanpa PHOTOOPS_TANGGAL_DEMO): tanggal aplikasi = tanggal nyata Asia/Jakarta, bukan tanggal data contoh.
+$nyata = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
+$hari_nyata = $nyata->format('Y-m-d');
+$besok_nyata = $nyata->modify('+1 day')->format('Y-m-d');
+$teks_besok_nyata = (int) substr($besok_nyata, 8, 2) . ' ' . ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][(int) substr($besok_nyata, 5, 2) - 1]
+    . ' ' . substr($besok_nyata, 0, 4);
+$h = minta('formNyata', SA, $L, [], null, true, true);
+cek('F13 development tanpa PHOTOOPS_TANGGAL_DEMO: min Mulai acara = besok menurut tanggal nyata Asia/Jakarta (' . $besok_nyata . ')',
+    bersih($h) && preg_match('/id="proyek-mulai"[^>]*min="' . $besok_nyata . '"/', $h['html']) === 1
+    && str_contains($h['html'], 'Tanggal mulai minimal besok. Kolom jam format 24 jam (00:00–23:59).'), substr(strip_tags($h['mentah']), 0, 300));
+foreach (['hari ini' => $hari_nyata, 'dua hari lalu' => $nyata->modify('-2 days')->format('Y-m-d')] as $ket => $tgl_nyata) {
+    $awal = jumlah_uji();
+    $h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Nyata Lampau', 'mulai' => $tgl_nyata . 'T10:00', 'selesai' => $tgl_nyata . 'T17:00']), true, true);
+    cek('F14 tanggal nyata: proyek baru mulai ' . $ket . ' (' . $tgl_nyata . ') ditolak server', jumlah_uji() === $awal
+        && str_contains($h['form']['galat']['mulai'] ?? '', 'paling awal besok (' . $teks_besok_nyata . ')'), implode(' ', $h['form']['galat'] ?? []) . ' ' . $h['pesan']);
+}
+$h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Nyata Besok', 'mulai' => $besok_nyata . 'T00:00', 'selesai' => $besok_nyata . 'T17:00']), true, true);
+$pn = proyek_db('UJI3A Nyata Besok');
+cek('F15 tanggal nyata: mulai besok pukul 00.00 diterima, batas persiapan otomatis H-1 = hari ini (nyata) pukul 20.00',
+    $pn !== null && $pn['deadline_persiapan'] === $hari_nyata . ' 20:00', $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
+
+echo "\n== G. FIX-01 batas persiapan otomatis H-1 pukul 20.00\n";
+$deadline_dari_form = function (string $nama, string $mulai, string $selesai, array $tambah = []) use ($L): ?string {
+    minta('admin', SA, $L, [], form_proyek($tambah + ['nama' => $nama, 'mulai' => $mulai, 'selesai' => $selesai]));
+    return proyek_db($nama)['deadline_persiapan'] ?? null;
+};
+$d = $deadline_dari_form('UJI3A G Desember', '2026-12-10T09:00', '2026-12-10T17:00', ['deadline_persiapan' => '']);
+cek('G01 proyek mulai 10 Des dibuat tanpa mengisi deadline -> batas persiapan 9 Des pukul 20.00', $d === '2026-12-09 20:00', (string) $d);
+foreach ([
+    'pergantian bulan' => ['2026-12-01T06:00', '2026-11-30 20:00'],
+    'pergantian tahun' => ['2027-01-01T00:30', '2026-12-31 20:00'],
+    'tahun kabisat' => ['2028-03-01T10:00', '2028-02-29 20:00'],
+] as $ket => [$mulai, $harap]) {
+    $d = $deadline_dari_form('UJI3A G ' . $ket, $mulai, substr($mulai, 0, 10) . 'T23:00');
+    cek('G02 H-1 hari kalender benar pada ' . $ket . ' (mulai ' . substr($mulai, 0, 16) . ' -> ' . $harap . ')', $d === $harap, (string) $d);
+}
+$d = $deadline_dari_form('UJI3A G Manipulasi', '2026-12-20T08:00', '2026-12-20T17:00', ['deadline_persiapan' => '2030-01-01T00:00']);
+cek('G03 manipulasi deadline_persiapan pada request proyek baru diabaikan (bukan 2030-01-01)', $d === '2026-12-19 20:00', (string) $d);
+
+// Deadline tersimpan yang bukan pukul 20.00 (data lama) tidak dihitung ulang selama tanggal mulai tidak berubah.
+$pg = proyek_db('UJI3A G Desember');
+jalankan("UPDATE proyek SET deadline_persiapan = '2026-12-08 18:30' WHERE id = :i", ['i' => $pg['id']]);
+$deadline_g = fn () => proyek_db('UJI3A G Desember')['deadline_persiapan'];
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']], form_dari_db($pg, ['catatan' => 'Info baru', 'deadline_persiapan' => '2026-12-01T07:00']));
+cek('G04 ubah informasi selain tanggal mulai -> deadline tersimpan tetap (manipulasi deadline diabaikan)',
+    $deadline_g() === '2026-12-08 18:30' && satu('SELECT catatan FROM proyek WHERE id = :i', ['i' => $pg['id']]) === 'Info baru', $deadline_g() . ' ' . $h['pesan']);
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']], form_dari_db($pg, ['mulai' => '2026-12-10T11:00']));
+cek('G05 hanya jam mulai yang berubah (tanggal sama) -> deadline tersimpan tetap', $deadline_g() === '2026-12-08 18:30', $deadline_g() . ' ' . $h['pesan']);
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']], form_dari_db($pg, ['mulai' => '2026-12-15T08:00', 'selesai' => '2026-12-15T17:00']));
+cek('G06 tanggal mulai diubah -> deadline otomatis disesuaikan H-1 pukul 20.00 + riwayat "Deadline persiapan diubah"',
+    $deadline_g() === '2026-12-14 20:00' && (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Proyek' AND objek LIKE :o AND keterangan = 'Deadline persiapan diubah'
+        AND lama = '2026-12-08 18:30' AND baru = '2026-12-14 20:00'", ['o' => $pg['kode'] . ' %']) === 1, $deadline_g() . ' ' . $h['pesan']);
+// Data lama: deadline pada hari yang sama dengan mulai; jam mulai dimajukan sebelum deadline itu -> dihitung ulang (CHECK deadline <= mulai).
+jalankan("UPDATE proyek SET mulai = '2026-12-15 10:00', deadline_persiapan = '2026-12-15 09:00' WHERE id = :i", ['i' => $pg['id']]);
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']], form_dari_db($pg, ['mulai' => '2026-12-15T08:00']));
+cek('G07 deadline lama yang jatuh setelah waktu mulai baru dihitung ulang (tidak 503 / tidak melanggar CHECK)',
+    $deadline_g() === '2026-12-14 20:00' && bersih($h) && str_contains($h['pesan'], 'diperbarui'), $deadline_g() . ' ' . $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']]);
+cek('G08 detail proyek: tombol Ubah proyek membawa mulai/deadline tersimpan untuk tampilan read-only; detail menampilkan deadline baru',
+    bersih($h) && str_contains($h['html'], '&quot;_deadline_tersimpan&quot;:&quot;2026-12-14 20:00&quot;') && str_contains($h['html'], '14 Des 2026 · 20.00'));
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']], form_dari_db($pg, ['mulai' => '2026-12-16T08:00', 'nama' => '']));
+cek('G09 form ubah yang ditolak dibuka kembali dengan pratinjau deadline dari tanggal mulai yang diketik',
+    !empty($h['form']['galat']['nama']) && ($h['form']['lama']['_deadline_tersimpan'] ?? '') === '2026-12-14 20:00' && $deadline_g() === '2026-12-14 20:00');
+$h = minta('admin', SA, $D, ['id' => (string) $pg['id']]);
+cek('G10 pratinjau server di form yang dibuka kembali = H-1 tanggal yang diketik (15 Des 2026 · 20.00)',
+    bersih($h) && preg_match('/<output id="proyek-deadline"[^>]*>15 Des 2026 · 20\.00<\/output>/', $h['html']) === 1);
+$pd = proyek_db('UJI3A Besok');
+$h = minta('admin', SA, 'pages/dashboard-admin.php');
+$h2 = minta('admin', SA, $D, ['id' => (string) $pd['id'], 'tab' => 'persiapan']);
+cek('G11 deadline otomatis terbaca di modul persiapan (Batas 7 Nov 2026 · 20.00) dan dashboard tampil tanpa galat',
+    bersih($h) && bersih($h2) && str_contains($h2['html'], 'Batas 7 Nov 2026 · 20.00'));
+
+echo "\n== H. FIX-02 tambah beberapa anggota tim sekaligus\n";
+minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Tim', 'pic_id' => (string) RIZKY, 'mulai' => '2026-12-05T08:00', 'selesai' => '2026-12-05T17:00']));
+$pt = proyek_db('UJI3A Tim');
+$tid = (int) $pt['id'];
+$tambah = fn (array $ids, string $sid = 'timH', int $user = SA, $csrf = true) => minta($sid, $user, $D, ['id' => (string) $tid], ['aksi' => 'tambah_anggota', 'pengguna_id' => $ids], $csrf);
+$log_tim = fn () => (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Tim' AND objek = :o AND keterangan LIKE '% ditambahkan sebagai kru'", ['o' => $pt['kode']]);
+$dialog = function (array $h): string {
+    $a = strpos($h['html'], 'id="dialog-anggota"');
+    return $a === false ? '' : substr($h['html'], $a, strpos($h['html'], '</dialog>', $a) - $a);
+};
+
+$h = minta('timH', SA, $D, ['id' => (string) $tid]);
+$m = $dialog($h);
+cek('H01 modal: checkbox pengguna_id[], pencarian "Cari berdasarkan nama...", tipe kru, tombol nonaktif tanpa pilihan; PIC tidak jadi calon',
+    bersih($h) && substr_count($m, 'name="pengguna_id[]"') === 4 && str_contains($m, 'placeholder="Cari berdasarkan nama..."')
+    && str_contains($m, 'data-nama="sari dewi"') && str_contains($m, 'Freelancer') && str_contains($m, 'Internal') && !str_contains($m, 'data-nama="rizky pratama"')
+    && preg_match('/<button type="submit" class="btn" data-tombol-anggota>Tambah anggota<\/button>/', $m) === 1 && !str_contains($m, '<select'), substr(strip_tags($m), 0, 300));
+$h = $tambah([(string) SARI]);
+cek('H02 tambah satu anggota lewat pengguna_id[] -> 1 kru + riwayat', kru_db($tid) === [SARI] && $log_tim() === 1 && str_contains($h['pesan'], 'Sari Dewi ditambahkan ke tim.'), $h['pesan']);
+$h = $tambah([(string) NINA, (string) BAGAS]);
+cek('H03 tambah beberapa anggota sekaligus -> semua jadi kru (bukan PIC), riwayat per anggota, pesan jumlah',
+    kru_db($tid) === [SARI, BAGAS, NINA] && (int) proyek_db('UJI3A Tim')['pic_id'] === RIZKY && $log_tim() === 3
+    && str_contains($h['pesan'], '2 anggota ditambahkan ke tim: Bagas Saputra, Nina Kartika.'), $h['pesan']);
+$h = minta('timH', SA, $D, ['id' => (string) $tid]);
+$m = $dialog($h);
+cek('H04 setelah berhasil: daftar tim diperbarui, calon tinggal yang belum tergabung (PIC dan kru existing tidak muncul)',
+    substr_count($m, 'name="pengguna_id[]"') === 1 && str_contains($m, 'data-nama="dimas arya"') && !preg_match('/data-nama="(sari dewi|nina kartika|bagas saputra|rizky pratama)"/', $m)
+    && str_contains($h['html'], '4 orang'), substr(strip_tags($m), 0, 200));
+
+$awal_kru = kru_db($tid);
+$awal_log = $log_tim();
+$tolak = [
+    'tanpa pilihan (array kosong)' => [[], 'Pilih minimal satu anggota.'],
+    'tanpa field pengguna_id' => [null, 'Pilih minimal satu anggota.'],
+    'ID bukan angka' => [[(string) DIMAS, 'abc'], 'Pilihan anggota tidak valid'],
+    'ID tidak ada' => [['99999'], 'Pilihan anggota tidak valid'],
+    'nilai array bersarang' => [[[(string) DIMAS]], 'Pilihan anggota tidak valid'],
+    'ID ganda dalam satu request' => [[(string) DIMAS, (string) DIMAS], 'lebih dari sekali'],
+    'campuran: calon sah + kru existing' => [[(string) DIMAS, (string) SARI], 'Sari Dewi sudah ada di tim. Tidak ada anggota yang ditambahkan.'],
+    'campuran: calon sah + PIC' => [[(string) DIMAS, (string) RIZKY], 'Rizky Pratama adalah PIC proyek ini.'],
+    'campuran: calon sah + Petugas Inventaris' => [[(string) DIMAS, (string) PI], 'bukan User/Kru yang aktif'],
+];
+foreach ($tolak as $ket => [$ids, $pesan]) {
+    $post = ['aksi' => 'tambah_anggota'] + ($ids === null ? [] : ['pengguna_id' => $ids]);
+    $h = minta('timH', SA, $D, ['id' => (string) $tid], $post);
+    cek('H05 ditolak tanpa penyimpanan parsial: ' . $ket, kru_db($tid) === $awal_kru && $log_tim() === $awal_log
+        && str_contains($h['form']['galat']['pengguna_id'] ?? '', $pesan), ($h['form']['galat']['pengguna_id'] ?? '-') . ' ' . $h['pesan']);
+}
+jalankan("UPDATE pengguna SET status = 'Nonaktif' WHERE id = 6");
+$h = $tambah([(string) DIMAS]);
+cek('H06 User/Kru Nonaktif ditolak (kriteria kelayakan tetap)', kru_db($tid) === $awal_kru && str_contains($h['form']['galat']['pengguna_id'] ?? '', 'bukan User/Kru yang aktif'));
+$h = minta('timH', SA, $D, ['id' => (string) $tid]);
+cek('H07 calon Nonaktif tidak tampil; tanpa calon -> keterangan kosong dan tombol nonaktif', bersih($h) && !str_contains($dialog($h), 'name="pengguna_id[]"')
+    && str_contains($dialog($h), 'Semua User/Kru aktif sudah tergabung') && preg_match('/data-tombol-anggota disabled/', $dialog($h)) === 1);
+jalankan("UPDATE pengguna SET status = 'Aktif' WHERE id = 6");
+$h = $tambah([(string) DIMAS, (string) SARI]);
+$h = minta('timH', SA, $D, ['id' => (string) $tid]);
+cek('H08 form yang ditolak dibuka kembali dengan pilihan calon yang masih sah tetap tercentang',
+    preg_match('/value="' . DIMAS . '" checked/', $dialog($h)) === 1 && str_contains($dialog($h), 'Tambah 1 anggota') && str_contains($dialog($h), '1 dipilih'));
+
+jalankan('DELETE FROM anggota_proyek WHERE proyek_id = :p AND pengguna_id = :u', ['p' => $tid, 'u' => BAGAS]);
+$awal_kru = kru_db($tid);
+$r = anak(['--fungsi', 'rollback_tambah_banyak', (string) $tid, DIMAS . ',' . BAGAS]);
+cek('H09 riwayat gagal ditulis (FOREIGN KEY) di tengah penambahan banyak -> seluruh penambahan di-ROLLBACK',
+    str_starts_with($r, 'GAGAL_PDO:23503') && kru_db($tid) === $awal_kru && $awal_kru === [SARI, NINA], $r . ' ' . json_encode(kru_db($tid)));
+[$a, $b] = paralel(['--fungsi', 'tambah_banyak', (string) $tid, BAGAS . ',' . DIMAS], ['--fungsi', 'tambah_banyak', (string) $tid, DIMAS]);
+$hasil = [$a, $b];
+sort($hasil);
+cek('H10 dua penambahan bersamaan dengan anggota yang beririsan -> satu berhasil, yang lain ditolak utuh (tanpa baris ganda)',
+    $hasil === ['ok', 'sudah_ada'] && (kru_db($tid) === [SARI, BAGAS, DIMAS, NINA] || kru_db($tid) === [SARI, DIMAS, NINA])
+    && (int) satu('SELECT COUNT(*) - COUNT(DISTINCT pengguna_id) FROM anggota_proyek WHERE proyek_id = :p', ['p' => $tid]) === 0, json_encode([$a, $b, kru_db($tid)]));
+
+$awal_kru = kru_db($tid);
+jalankan('DELETE FROM anggota_proyek WHERE proyek_id = :p AND pengguna_id IN (5, 6)', ['p' => $tid]);
+$awal_kru = kru_db($tid);
+$h = $tambah([(string) BAGAS, (string) DIMAS], 'rbacPetugas', PI);
+cek('H11 Petugas Inventaris tidak boleh menambah anggota (hak akses tetap)', kru_db($tid) === $awal_kru && str_contains($h['pesan'], 'tidak memiliki izin'), $h['pesan']);
+$h = $tambah([(string) BAGAS, (string) DIMAS], 'timH', SA, 'token-salah');
+cek('H12 token CSRF salah ditolak', kru_db($tid) === $awal_kru && str_contains($h['pesan'], 'kedaluwarsa'), $h['pesan']);
+jalankan("UPDATE proyek SET status = 'Selesai' WHERE id = :i", ['i' => $tid]);
+$h = $tambah([(string) BAGAS, (string) DIMAS]);
+cek('H13 proyek tertutup: penambahan anggota ditolak (validasi status proyek tetap)', kru_db($tid) === $awal_kru && str_contains($h['pesan'], 'sudah ditutup'), $h['pesan']);
+jalankan("UPDATE proyek SET status = 'Dijadwalkan' WHERE id = :i", ['i' => $tid]);
+
+echo "\n== I. FIX-01C jadwal format 24 jam (tanggal + jam HH:MM)\n";
+$h = minta('form24', SA, $L);
+preg_match_all('/<div class="input-jam" role="group" aria-label="Jam (mulai|selesai) acara, format 24 jam">(.*?)<\/div>/', $h['html'], $m_jam);
+$segmen_sah = fn (string $t, string $nama) => preg_match('/<input id="proyek-' . $nama . '-hh" type="text" inputmode="numeric"[^>]*placeholder="HH" aria-label="Jam ' . $nama . ' acara, 00 sampai 23"[^>]*data-segmen-jam="hh"/', $t)
+    && str_contains($t, '<span class="input-jam-pemisah" aria-hidden="true">:</span>')
+    && preg_match('/<input id="proyek-' . $nama . '-mm" type="text" inputmode="numeric"[^>]*placeholder="MM" aria-label="Menit ' . $nama . ' acara, 00 sampai 59"[^>]*data-segmen-jam="mm"/', $t)
+    && str_contains($t, '<input type="hidden" name="' . $nama . '_jam" value="" data-jam>') && !preg_match('/<input[^>]*data-segmen-jam[^>]*\bname=/', $t);
+cek('I01 form proyek: tanpa datetime-local; tanggal = date picker native; jam = segmen HH : MM (inputmode numeric, label per segmen) + field mulai_jam/selesai_jam',
+    bersih($h) && !preg_match('/<input[^>]*name="(mulai|selesai)[^"]*"[^>]*type="datetime-local"/', $h['html']) && $m_jam[1] === ['mulai', 'selesai']
+    && $segmen_sah($m_jam[2][0], 'mulai') && $segmen_sah($m_jam[2][1], 'selesai')
+    && str_contains($h['html'], 'Tanggal mulai minimal besok. Kolom jam format 24 jam (00:00–23:59).') && !str_contains($h['html'], 'waktu mulai yang sudah tersimpan boleh dipertahankan')
+    && !preg_match('/\b(AM|PM)\b/', strip_tags($h['html'])), implode(' ', $m_jam[0]));
+$cari_isi = function (string $html): ?array {
+    preg_match('/data-buka="dialog-proyek" data-isi="([^"]*)"/', $html, $m);
+    return isset($m[1]) ? json_decode(html_entity_decode($m[1], ENT_QUOTES), true) : null;
+};
+foreach (['00:00', '08:00', '12:00', '15:30', '23:59'] as $jam) {
+    $nama = 'UJI3A Jam ' . $jam;
+    $h = minta('admin', SA, $L, [], form_proyek(['nama' => $nama, 'mulai_tanggal' => $besok, 'mulai_jam' => $jam, 'selesai_tanggal' => $besok, 'selesai_jam' => '23:59']));
+    $pj = proyek_db($nama);
+    $disimpan = $pj ? satu("SELECT TO_CHAR(mulai, 'YYYY-MM-DD HH24:MI') || '|' || TO_CHAR(selesai, 'YYYY-MM-DD HH24:MI') FROM proyek WHERE id = :i", ['i' => $pj['id']]) : null;
+    $isi = $pj ? $cari_isi(minta('admin', SA, $D, ['id' => (string) $pj['id']])['html']) : null;
+    cek('I02 jam ' . $jam . ' tersimpan apa adanya (24 jam), deadline otomatis tetap H-1 20:00, dan tampil kembali sama di form Ubah proyek',
+        $disimpan === $besok . ' ' . $jam . '|' . $besok . ' 23:59' && $pj['deadline_persiapan'] === $hari_ini . ' 20:00'
+        && ($isi['mulai_tanggal'] ?? '') === $besok && ($isi['mulai_jam'] ?? '') === $jam && ($isi['selesai_jam'] ?? '') === '23:59'
+        && !isset($isi['mulai']), ($disimpan ?? '-') . ' ' . json_encode($isi) . ' ' . $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
+}
+foreach (['24:00', '13:60', '8:00 PM', '08:00 AM', '8:00', '0800', '08.00', '08:00:00', '-1:00', 'jam 8'] as $jam) {
+    $awal = jumlah_uji();
+    $h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Jam Salah', 'mulai_tanggal' => $besok, 'mulai_jam' => $jam]));
+    cek('I03 server menolak jam mulai "' . $jam . '" (bukan HH:MM 24 jam), tidak ada yang disimpan', jumlah_uji() === $awal
+        && ($h['form']['galat']['mulai'] ?? '') === 'Jam mulai tidak valid. Gunakan format 24 jam HH:MM (00:00–23:59).', implode(' ', $h['form']['galat'] ?? []));
+}
+$h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Jam Salah', 'selesai_tanggal' => $besok, 'selesai_jam' => '11:59 PM', 'mulai_tanggal' => $besok, 'mulai_jam' => '08:00']));
+cek('I04 jam selesai AM/PM ditolak dengan pesan pada Selesai acara', proyek_db('UJI3A Jam Salah') === null
+    && ($h['form']['galat']['selesai'] ?? '') === 'Jam selesai tidak valid. Gunakan format 24 jam HH:MM (00:00–23:59).', implode(' ', $h['form']['galat'] ?? []));
+foreach ([
+    'jam kosong' => [['mulai_tanggal' => $besok, 'mulai_jam' => ''], 'Isi jam mulai (format 24 jam, contoh 08:00).'],
+    'tanggal kosong' => [['mulai_tanggal' => '', 'mulai_jam' => '08:00'], 'Isi tanggal mulai.'],
+    'keduanya kosong' => [['mulai_tanggal' => '', 'mulai_jam' => ''], 'Isi tanggal dan jam mulai.'],
+    'gaya datetime-local lama (tanpa isian terpisah)' => [['mulai' => $besok . ' 08:00'], 'Isi tanggal dan jam mulai.'],
+] as $ket => [$ubah, $pesan]) {
+    $h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Jam Salah'] + $ubah));
+    cek('I05 ' . $ket . ' ditolak dengan pesan jelas', proyek_db('UJI3A Jam Salah') === null && ($h['form']['galat']['mulai'] ?? '') === $pesan, implode(' ', $h['form']['galat'] ?? []));
+}
+$h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Jam Salah', 'mulai_tanggal' => $besok, 'mulai_jam' => '15:30', 'selesai_tanggal' => $besok, 'selesai_jam' => '15:29']));
+cek('I06 selesai 1 menit sebelum mulai (24 jam) ditolak', proyek_db('UJI3A Jam Salah') === null && ($h['form']['galat']['selesai'] ?? '') === 'Waktu selesai harus setelah waktu mulai.', implode(' ', $h['form']['galat'] ?? []));
+$h = minta('admin', SA, $L, [], form_proyek(['nama' => 'UJI3A Jam Salah', 'mulai_tanggal' => $hari_ini, 'mulai_jam' => '23:59']));
+cek('I07 aturan H+1 tetap: hari ini pukul 23:59 ditolak', proyek_db('UJI3A Jam Salah') === null && str_contains($h['form']['galat']['mulai'] ?? '', 'paling awal besok'), implode(' ', $h['form']['galat'] ?? []));
+minta('jamUlang', SA, $L, [], form_proyek(['nama' => 'UJI3A Jam Salah', 'mulai_tanggal' => $besok, 'mulai_jam' => '24:00', 'selesai_tanggal' => $besok, 'selesai_jam' => '17:00']));
+$h = minta('jamUlang', SA, $L);
+cek('I08 form dibuka kembali setelah galat: tanggal dan jam yang diketik tetap terisi, pesan tampil di Mulai acara',
+    preg_match('/id="proyek-mulai" name="mulai_tanggal" type="date"[^>]*value="' . $besok . '"/', $h['html']) === 1
+    && preg_match('/id="proyek-mulai-hh"[^>]*value="24"/', $h['html']) === 1 && preg_match('/id="proyek-mulai-mm"[^>]*value="00"/', $h['html']) === 1
+    && str_contains($h['html'], 'name="mulai_jam" value="24:00" data-jam') && preg_match('/id="proyek-selesai-hh"[^>]*value="17"/', $h['html']) === 1
+    && preg_match('/id="proyek-mulai-hh"[^>]*aria-invalid="true"/', $h['html']) === 1
+    && str_contains($h['html'], 'Jam mulai tidak valid. Gunakan format 24 jam HH:MM'), substr(strip_tags($h['mentah']), 0, 300));
+$pj = proyek_db('UJI3A Jam 15:30');
+$h = minta('admin', SA, $D, ['id' => (string) $pj['id']], form_dari_db($pj, ['catatan' => 'Ubah catatan saja']));
+cek('I09 edit proyek tanpa mengubah jadwal: waktu 15:30 dan deadline tetap',
+    satu("SELECT TO_CHAR(mulai, 'HH24:MI') || '|' || catatan FROM proyek WHERE id = :i", ['i' => $pj['id']]) === '15:30|Ubah catatan saja'
+    && proyek_db('UJI3A Jam 15:30')['deadline_persiapan'] === $hari_ini . ' 20:00', $h['pesan'] . implode(' ', $h['form']['galat'] ?? []));
 
 echo PHP_EOL . ($gagal ? "GAGAL: $gagal" : 'OK') . " ($lulus lulus, $gagal gagal)" . PHP_EOL;
 exit($gagal ? 1 : 0);

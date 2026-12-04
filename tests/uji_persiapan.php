@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
 
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji4b_sesi');
+require __DIR__ . '/tanggal_uji.php';
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
@@ -109,6 +110,14 @@ if (($argv[1] ?? '') === '--fungsi') {
     try {
         if ($jenis === 'konfirmasi') {
             echo json_encode(['status' => konfirmasi_persiapan($pid, 2)['status']]);
+        } elseif ($jenis === 'ubah_deadline') {
+            // Sejak FIX-01 form tidak lagi menerima deadline manual; perubahan deadline lama (sebelum fitur otomatis) disimulasikan
+            // lewat ubah_proyek() dengan deadline eksplisit, lalu sinkron seperti bootstrap sesudah POST.
+            $p = cari_proyek($pid);
+            $isi = array_intersect_key($p, array_flip(['nama', 'klien', 'lokasi', 'mulai', 'selesai', 'status', 'pic_id', 'catatan']));
+            $h = ubah_proyek($pid, ['deadline_persiapan' => $arg[0]] + $isi);
+            sinkron_konfirmasi_persiapan();
+            echo json_encode(['status' => $h['status']]);
         } elseif ($jenis === 'checklist') {
             echo json_encode(['status' => simpan_checklist_persiapan($pid, $arg[0] === '' ? [] : array_map('intval', explode(',', $arg[0])), 2)['status']]);
         } elseif ($jenis === 'status') {
@@ -227,6 +236,7 @@ function proses_anak(array $arg): array
 
 function minta(string $sid, ?int $user, string $halaman, array $get = [], ?array $post = null, $csrf = true): array
 {
+    $post = form_jadwal($post);
     [$proses, $pipa] = proses_anak(['--permintaan']);
     fwrite($pipa[0], json_encode(['sid' => $sid, 'user_id' => $user, 'halaman' => $halaman, 'get' => $get, 'post' => $post, 'csrf' => $csrf]));
     fclose($pipa[0]);
@@ -524,8 +534,12 @@ $h = minta('petugasLain', PI, $D, ['id' => (string) $p3, 'tab' => 'persiapan']);
 cek('P20c halaman Persiapan tetap konsisten setelah keluar-kembali (masih dikonfirmasi)', bersih($h) && str_contains($h['html'], 'Persiapan Dikonfirmasi Selesai'));
 
 echo "\n== P13, P14 Deadline\n";
+$deadline_p2 = satu("SELECT TO_CHAR(deadline_persiapan, 'YYYY-MM-DD HH24:MI') FROM proyek WHERE id = :p", ['p' => $p2]);
 $h = minta('admin', SA, $L, [], ['aksi' => 'simpan_proyek', 'id' => (string) $p2, 'nama' => 'UJI4B Dua', 'klien' => 'Klien Uji', 'lokasi' => 'Malang',
     'mulai' => '2027-05-20T08:00', 'selesai' => '2027-05-20T17:00', 'deadline_persiapan' => '2026-11-01T20:00', 'pic_id' => (string) RIZKY, 'status' => 'Dijadwalkan', 'catatan' => '']);
+cek('P13 (FIX-01) deadline manual dari form diabaikan: tanggal mulai tetap -> deadline tersimpan tidak berubah',
+    satu("SELECT TO_CHAR(deadline_persiapan, 'YYYY-MM-DD HH24:MI') FROM proyek WHERE id = :p", ['p' => $p2]) === $deadline_p2 && dikonfirmasi($p2), $h['pesan']);
+$r = fungsi('ubah_deadline', $p2, ['2026-11-01 20:00']);
 $h = minta('riwayatB', PI, 'pages/riwayat.php');
 $pos = strpos($h['html'], 'Persiapan Dikonfirmasi Selesai · ' . $kode2);
 $baris = $pos === false ? '' : substr($h['html'], $pos, (strpos($h['html'], '</li>', $pos) ?: $pos + 1500) - $pos);
@@ -533,6 +547,8 @@ cek('P13a deadline dimajukan setelah konfirmasi: penilaian historis tetap Tepat 
     && str_contains($baris, 'Tepat Waktu') && !str_contains($baris, 'Terlambat') && str_contains($baris, 'Deadline diubah setelah konfirmasi'), strip_tags(substr($baris, 0, 300)));
 cek('P13b konfirmasi tidak dicabut karena perubahan deadline', dikonfirmasi($p2));
 $p4 = buat_proyek_uji('UJI4B Lewat', '2027-06-20', '2026-11-05T20:00');
+// Deadline yang sudah lewat tidak bisa lagi dibuat lewat form (FIX-01: otomatis H-1); disimulasikan sebagai data lama.
+jalankan("UPDATE proyek SET deadline_persiapan = '2026-11-05 20:00' WHERE id = :p", ['p' => $p4]);
 $a4 = kru_uji($p4, 'UJI4B Lewat');
 $kode4 = (string) satu('SELECT kode FROM proyek WHERE id = :p', ['p' => $p4]);
 $h = minta('petugasB', PI, $D, ['id' => (string) $p4, 'tab' => 'persiapan']);
