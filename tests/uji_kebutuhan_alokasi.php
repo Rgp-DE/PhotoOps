@@ -368,13 +368,16 @@ function aksi_alokasi(string $sid, int $pid, int $aid, string $aksi, int $user =
 echo "Database uji: {$k['dbname']}\n\n== Persiapan data uji\n";
 
 // Unit Studio kategori Kamera (1) yang aktif dan Baik, serta satu unit kategori Lensa (2) dan satu unit yang tidak layak.
-$unit_kamera = semua("SELECT id, kode_unit FROM perlengkapan WHERE kategori_id = 1 AND status_aktif = 'Aktif' AND kondisi = 'Baik' ORDER BY id LIMIT 3");
-$unit_lensa = semua("SELECT id, kode_unit FROM perlengkapan WHERE kategori_id = 2 AND status_aktif = 'Aktif' AND kondisi = 'Baik' ORDER BY id LIMIT 1");
+// FIX-05: unit yang benar-benar bebas (tidak dipinjam/dialokasikan); data contoh sudah memesan sebagian unit Kamera.
+// U4 dipakai Gamma (K09/K12/K17): sejak reservasi eksklusif, Gamma tidak bisa lagi memakai U1 yang sudah dipesan Alfa.
+$unit_kamera = unit_bebas_uji(1, 4);
+$unit_lensa = unit_bebas_uji(2, 1);
 $unit_rusak = semua("SELECT id, kode_unit, kategori_id, kondisi, status_aktif FROM perlengkapan WHERE status_aktif <> 'Aktif' OR kondisi <> 'Baik' ORDER BY id LIMIT 1");
-[$U1, $U2, $U3] = array_pad(array_map(fn ($u) => (int) $u['id'], $unit_kamera), 3, 0);
+[$U1, $U2, $U3, $U4] = array_pad(array_map(fn ($u) => (int) $u['id'], $unit_kamera), 4, 0);
 $kode_u1 = $unit_kamera[0]['kode_unit'] ?? '?';
+$kode_u4 = $unit_kamera[3]['kode_unit'] ?? '?';
 $UL = (int) ($unit_lensa[0]['id'] ?? 0);
-if (count($unit_kamera) < 3 || !$UL) {
+if (count($unit_kamera) < 4 || !$UL) {
     echo "[BERHENTI] Database uji tidak punya cukup unit Kamera/Lensa yang aktif dan Baik.\n";
     exit(1);
 }
@@ -486,18 +489,27 @@ cek('K07d alokasi Rental/Milik Kru tidak mengubah data unit Studio', satu("SELEC
 // K08 double booking (dari browser lain)
 $kB = tambah_kebutuhan('petugasB', $pB, 'UJI3C Kamera B', 1, 2, PI)['id'];
 $h = alokasikan('petugasB', $pB, $kB, ['perlengkapan_id' => (string) $U1], PI);
-cek('K08a unit yang sama di proyek lain dengan jadwal bertabrakan ditolak (browser lain)', alokasi_db($kB) === [] && str_contains($h['galat'], 'Bentrok dengan'), $h['galat']);
+// FIX-05: penolakan kini karena reservasi eksklusif (unit sudah dialokasikan Alfa), disebut dengan nama proyeknya.
+cek('K08a unit yang sama di proyek lain dengan jadwal bertabrakan ditolak (browser lain)', alokasi_db($kB) === [] && str_contains($h['galat'], 'Sudah dialokasikan untuk UJI3C Alfa'), $h['galat']);
 $kA2 = tambah_kebutuhan('admin', $pA, 'UJI3C Kamera Cadangan', 1, 1)['id'];
 $h = alokasikan('admin', $pA, $kA2, ['perlengkapan_id' => (string) $U1]);
 cek('K08b unit yang sama dua kali di proyek yang sama ditolak', alokasi_db($kA2) === [] && str_contains($h['galat'], 'Sudah dipakai di proyek ini'), $h['galat']);
 $h = minta('petugasB', PI, $D, ['id' => (string) $pB, 'tab' => 'kebutuhan']);
-cek('K08c daftar unit di dialog alokasi proyek B menandai unit itu bentrok', bersih($h) && str_contains($h['html'], 'Bentrok dengan ' . satu('SELECT kode FROM proyek WHERE id = :p', ['p' => $pA])));
+// FIX-05A: unit yang tidak tersedia tidak lagi ditampilkan (sebelumnya tampil disabled dengan keterangan "Bentrok dengan ...").
+$pilihan_unit = fn (string $html, int $kid) => preg_match('/id="dialog-alokasi-' . $kid . '-unit".*?<\/select>/s', $html, $m) ? $m[0] : '';
+$sel_b = $pilihan_unit($h['html'], $kB);
+cek('K08c dialog alokasi proyek B tidak menawarkan unit yang sudah dialokasikan Alfa (bukan sekadar disabled)', bersih($h) && $sel_b !== ''
+    && !str_contains($sel_b, 'value="' . $U1 . '"') && str_contains($sel_b, 'value="' . $U4 . '"') && !str_contains($sel_b, 'disabled'), $sel_b);
 
-// K09 jadwal tidak bertabrakan
+// K09 jadwal tidak bertabrakan. Kebijakan lama menerima unit yang sama di proyek lain selama jadwalnya tidak beririsan;
+// FIX-05B (reservasi eksklusif) menolaknya: reservasi Alfa mengikat unit sampai dibatalkan atau barangnya kembali.
 $kC = tambah_kebutuhan('admin', $pC, 'UJI3C Kamera C', 1, 1)['id'];
 $h = alokasikan('admin', $pC, $kC, ['perlengkapan_id' => (string) $U1]);
+cek('K09 unit yang sama di proyek lain walau jadwal TIDAK bertabrakan ditolak (reservasi eksklusif)', alokasi_db($kC) === []
+    && str_contains($h['galat'], 'Sudah dialokasikan untuk UJI3C Alfa'), $h['pesan'] . $h['galat']);
+$h = alokasikan('admin', $pC, $kC, ['perlengkapan_id' => (string) $U4]);
 $aC = (int) (alokasi_db($kC)[0]['id'] ?? 0);
-cek('K09 unit yang sama di proyek lain dengan jadwal tidak bertabrakan diterima', $aC > 0, $h['pesan'] . $h['galat']);
+cek('K09b unit lain yang benar-benar bebas diterima untuk Gamma', $aC > 0 && (int) alokasi_db($kC)[0]['perlengkapan_id'] === $U4, $h['pesan'] . $h['galat']);
 
 echo "\n== K10 Bersamaan\n";
 $kD = tambah_kebutuhan('admin', $pD, 'UJI3C Kamera D', 1, 1)['id'];
@@ -507,7 +519,8 @@ foreach ([[$U2, 'pertama'], [$U3, 'kedua']] as [$unit, $ket]) {
     $status = [$x, $y];
     sort($status);
     $aktif = (int) satu("SELECT COUNT(*) FROM alokasi_barang WHERE perlengkapan_id = :u AND status <> 'Dibatalkan' AND kebutuhan_id IN (:b, :d)", ['u' => $unit, 'b' => $kB, 'd' => $kD]);
-    cek('K10a (' . $ket . ') dua proyek bentrok memesan unit yang sama bersamaan -> satu berhasil, satu ditolak', $status === ['bentrok', 'ok'] && $aktif === 1, json_encode([$x, $y]));
+    // FIX-05: yang kalah ditolak oleh reservasi eksklusif (status 'dialokasikan'), dicek sesudah baris unit dikunci.
+    cek('K10a (' . $ket . ') dua proyek memesan unit yang sama bersamaan -> satu berhasil, satu ditolak', $status === ['dialokasikan', 'ok'] && $aktif === 1, json_encode([$x, $y]));
     if ($ket === 'pertama') {
         // Batalkan pemenang agar putaran kedua dimulai dari kondisi yang sama.
         $menang = (int) satu("SELECT id FROM alokasi_barang WHERE perlengkapan_id = :u AND status <> 'Dibatalkan' AND kebutuhan_id IN (:b, :d)", ['u' => $unit, 'b' => $kB, 'd' => $kD]);
@@ -643,7 +656,7 @@ cek('K16e data contoh kebutuhan/alokasi 1–41 dan isi preset tidak berubah', sa
     FROM alokasi_barang WHERE id <= 41") === ALOKASI_SEED && (int) satu('SELECT COUNT(*) FROM detail_preset WHERE preset_id = 1') === $jumlah_item);
 
 echo "\n== K17 Persiapan, Serah Terima, dashboard\n";
-// Proyek Gamma: kebutuhan Kamera C (unit U1) dan Sewa C. Hapus kebutuhan lain agar persiapan bisa lengkap.
+// Proyek Gamma: kebutuhan Kamera C (unit U4) dan Sewa C. Hapus kebutuhan lain agar persiapan bisa lengkap.
 minta('admin', SA, $D, ['id' => (string) $pC], ['aksi' => 'hapus_alokasi', 'id' => (string) $aRentalC]);
 minta('admin', SA, $D, ['id' => (string) $pC], ['aksi' => 'hapus_kebutuhan', 'id' => (string) $kRentalC]);
 minta('admin', SA, $D, ['id' => (string) $pC], ['aksi' => 'hapus_kebutuhan', 'id' => (string) $kKosong]);
@@ -662,11 +675,17 @@ $h = aksi_alokasi('admin', $pC, $aC, 'hapus_alokasi');
 cek('K17d alokasi yang sudah keluar (serah terima di browser ini) dikunci', (int) satu('SELECT COUNT(*) FROM alokasi_barang WHERE id = :a', ['a' => $aC]) === 1
     && str_contains($h['pesan'], 'dikunci'), $h['pesan']);
 $h = minta('admin', SA, 'pages/perlengkapan.php');
-$pos = strpos($h['html'], $kode_u1);
-cek('K17e unit yang keluar tampil Dipinjam di Inventaris browser yang mencatatnya', bersih($h) && $pos !== false && str_contains(substr($h['html'], $pos, 1500), 'Dipinjam'));
-tambah_kebutuhan('admin', $pF, 'UJI3C Kamera F', 1, 1);
+$pos = strpos($h['html'], '<strong>' . $kode_u4 . '</strong>');
+cek('K17e unit yang keluar tampil Dipinjam di Inventaris browser yang mencatatnya, dengan nama proyek peminjam', bersih($h) && $pos !== false
+    && str_contains(substr($h['html'], $pos, 1500), 'Dipinjam') && str_contains(substr($h['html'], $pos, 1500), 'Masih di UJI3C Gamma'));
+$kF = tambah_kebutuhan('admin', $pF, 'UJI3C Kamera F', 1, 1)['id'];
 $h = minta('admin', SA, $D, ['id' => (string) $pF, 'tab' => 'kebutuhan']);
-cek('K17f catatan "masih keluar" muncul untuk unit itu di proyek lain yang jadwalnya tidak bentrok', bersih($h) && str_contains($h['html'], 'Masih keluar di ' . satu('SELECT kode FROM proyek WHERE id = :p', ['p' => $pC])));
+// Sebelumnya unit yang masih keluar tampil di dialog proyek lain dengan catatan "Masih keluar di ...". FIX-05A: unit yang
+// sedang dipinjam tidak ditawarkan sama sekali, dan server menolaknya walau dikirim langsung.
+$sel_f = $pilihan_unit($h['html'], $kF);
+$h2 = alokasikan('admin', $pF, $kF, ['perlengkapan_id' => (string) $U4]);
+cek('K17f unit yang sedang dipinjam tidak ditawarkan di proyek lain dan POST langsung ditolak', bersih($h) && $sel_f !== '' && !str_contains($sel_f, 'value="' . $U4 . '"')
+    && alokasi_db($kF) === [] && str_contains($h2['galat'], 'Sedang dipinjam di UJI3C Gamma'), $h2['galat']);
 $h = minta('baru', SA, $D, ['id' => '7', 'tab' => 'serah']);
 $s = json_decode(anak(['--periksa-sesi', 'baru']), true);
 // Sejak Sprint 4A/4B serah terima (TRX-044/045) dan centang persiapan (#41) dibaca dari PostgreSQL.
@@ -787,7 +806,7 @@ $pK = buat_proyek_uji('UJI3C Kilo', '2027-05-14T08:00', '2027-05-14T17:00', '202
 $kodeJ = satu('SELECT kode FROM proyek WHERE id = :p', ['p' => $pJ]);
 minta('admin', SA, $D, ['id' => (string) $pJ], ['aksi' => 'tambah_anggota', 'pengguna_id' => (string) NINA]);
 $kI = tambah_kebutuhan('admin', $pI, '', 1, 1)['id'];
-alokasikan('admin', $pI, $kI, ['perlengkapan_id' => (string) $U3]);
+alokasikan('admin', $pI, $kI, ['perlengkapan_id' => (string) unit_bebas_uji(1, 1)[0]['id']]);   // FIX-05: U3 masih dipesan dari K10
 tambah_kebutuhan('admin', $pK, '', 4, 1);
 $kJ1 = tambah_kebutuhan('admin', $pJ, '', 1, 3)['id'];
 $kJ2 = tambah_kebutuhan('admin', $pJ, '', 5, 1)['id'];

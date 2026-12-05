@@ -376,6 +376,7 @@ $unit = semua("SELECT u.id, u.kode_unit, u.kategori_id, u.kondisi FROM perlengka
                WHERE u.status_aktif = 'Aktif' AND u.kondisi = 'Baik'
                  AND NOT EXISTS (SELECT 1 FROM alokasi_barang a JOIN v_saldo_alokasi v ON v.alokasi_id = a.id WHERE a.perlengkapan_id = u.id AND v.sisa > 0)
                  AND NOT EXISTS (SELECT 1 FROM alokasi_barang a WHERE a.perlengkapan_id = u.id AND a.status <> 'Dibatalkan' AND a.tgl_selesai >= '2027-03-01')
+                 AND " . SYARAT_UNIT_BEBAS_UJI . "
                ORDER BY u.id LIMIT 6");
 if (count($unit) < 6) {
     echo "[BERHENTI] Database uji tidak punya 6 unit Studio aktif berkondisi Baik yang bebas.\n";
@@ -509,10 +510,12 @@ $st = [$x['status'] ?? '?', $y['status'] ?? '?'];
 sort($st);
 cek('S09a dua request keluar bersamaan untuk alokasi yang sama -> satu tercatat, satu ditolak', $st === ['ditolak', 'ok'] && jumlah_keluar_detail($a3) === 1, json_encode([$x, $y], JSON_UNESCAPED_UNICODE));
 // S09b: unit yang sama di dua proyek (jadwal tidak bentrok) dikeluarkan bersamaan.
+// FIX-05: aplikasi kini menolak alokasi kedua (reservasi eksklusif), jadi pesanan Lima disimulasikan sebagai data lama.
+// Pengaman checkout (unit masih keluar di proyek lain, dicek setelah kunci baris unit) tetap harus berlaku untuk data lama.
 $p4 = buat_proyek_uji('UJI4A Empat', '2027-04-05');
 $p5 = buat_proyek_uji('UJI4A Lima', '2027-04-15');
 $a4 = alokasi_uji($p4, 'UJI4A Unit Empat', (int) $U3['kategori_id'], ['sumber' => 'Studio', 'perlengkapan_id' => (string) $U3['id']]);
-$a5 = alokasi_uji($p5, 'UJI4A Unit Lima', (int) $U3['kategori_id'], ['sumber' => 'Studio', 'perlengkapan_id' => (string) $U3['id']]);
+$a5 = alokasi_lama_uji($p5, 'UJI4A Unit Lima', (int) $U3['id']);
 uji_konfirmasi_persiapan('admin', $p4, [$a4]);
 uji_konfirmasi_persiapan('admin', $p5, [$a5]);
 [$x, $y] = paralel(['--fungsi', 'keluar', 'pA' . mt_rand(), (string) $p4, (string) $a4], ['--fungsi', 'keluar', 'pB' . mt_rand(), (string) $p5, (string) $a5]);

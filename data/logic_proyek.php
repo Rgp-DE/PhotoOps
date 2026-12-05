@@ -44,6 +44,7 @@ function semua_proyek(bool $muat_ulang = false): array
     static $daftar = null;
     if ($daftar === null || $muat_ulang) {
         $daftar = [];
+        versi_data_unit(true);
         foreach (sql_semua('SELECT ' . KOLOM_PROYEK . ' FROM proyek ORDER BY id') as $baris) {
             $baris = proyek_dari_baris($baris);
             $daftar[$baris['id']] = $baris;
@@ -825,11 +826,18 @@ function pesan_jadwal_ditolak(array $jadwal): string
     }
     $daftar = [];
     foreach ($jadwal['bentrok'] as $b) {
-        $daftar[] = $b['kode_unit'] . ' sudah dipesan ' . (cari_proyek($b['proyek_id'])['kode'] ?? '?') . ' (' . rentang_tgl($b['tgl_mulai'], $b['tgl_selesai']) . ')';
+        $lain = cari_proyek($b['proyek_id']);
+        $kode_nama = ($lain['kode'] ?? '?') . ($lain ? ' ' . $lain['nama'] : '');
+        // FIX-05: ikatan eksklusif (ikatan_unit_db) menyebut apakah unit sedang dipinjam atau sudah dialokasikan proyek lain.
+        $daftar[] = match ($b['jenis'] ?? '') {
+            'pinjam' => $b['kode_unit'] . ' sedang dipinjam di ' . $kode_nama,
+            'reservasi' => $b['kode_unit'] . ' sudah dialokasikan untuk ' . $kode_nama,
+            default => $b['kode_unit'] . ' sudah dipesan ' . ($lain['kode'] ?? '?') . ' (' . rentang_tgl($b['tgl_mulai'], $b['tgl_selesai']) . ')',
+        };
     }
     if ($jadwal['dibuka']) {
         return 'Proyek tidak bisa dibuka kembali karena reservasinya (pemakaian barang ' . $baru . ') bentrok: ' . implode('; ', $daftar)
-            . '. Selama proyek ini ditutup, unit itu sudah dipesan proyek lain.';
+            . '. Selama proyek ini ditutup, unit itu sudah dipakai atau dipesan proyek lain.';
     }
     return 'Jadwal baru (pemakaian barang ' . $baru . ') bentrok: ' . implode('; ', $daftar)
         . '. Ganti atau batalkan alokasi unit itu di tab Kebutuhan, atau pilih jadwal lain.';

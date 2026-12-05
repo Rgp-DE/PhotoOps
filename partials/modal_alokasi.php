@@ -7,12 +7,8 @@ $nilai = fn (string $kunci, string $bawaan = '') => $milik_dialog ? lama($kunci,
 $galat_di = fn (string $kunci) => $milik_dialog ? pesan_galat($kunci) : '';
 $attr_di = fn (string $kunci) => $milik_dialog ? attr_galat($kunci) : '';
 
-$unit_kategori = array_filter(semua_perlengkapan(), fn ($u) => (int) $u['kategori_id'] === (int) $kd['kategori_id']);
-usort($unit_kategori, function ($a, $b) use ($kd) {
-    $cocok_a = $kd['acuan'] !== '' && $a['nama'] === $kd['acuan'] ? 0 : 1;
-    $cocok_b = $kd['acuan'] !== '' && $b['nama'] === $kd['acuan'] ? 0 : 1;
-    return $cocok_a <=> $cocok_b ?: strcmp($a['kode_unit'], $b['kode_unit']);
-});
+// FIX-05: hanya unit yang lolos aturan yang sama dengan server (cek_unit_untuk_proyek); unit lain tidak ditampilkan.
+$unit_kategori = kandidat_unit_alokasi($kd, $proyek);
 $opsi_pemilik = [];
 foreach ($anggota as $a) {
     $opsi_pemilik[$a['pengguna']['id']] = $a['pengguna']['nama'];
@@ -36,17 +32,18 @@ $sisa = pemenuhan_kebutuhan($kd)['sisa'];
 </fieldset>
 <div class="bidang" data-saat="sumber=Studio">
 <label for="<?= e($id_dialog) ?>-unit">Unit inventaris</label>
-<select id="<?= e($id_dialog) ?>-unit" name="perlengkapan_id"<?= $attr_di('perlengkapan_id') ?>>
-<option value="">Pilih unit</option>
+<select id="<?= e($id_dialog) ?>-unit" name="perlengkapan_id"<?= $attr_di('perlengkapan_id') ?><?= $unit_kategori ? '' : ' aria-describedby="' . e($id_dialog) . '-unit-kosong"' ?>>
+<option value=""><?= $unit_kategori ? 'Pilih unit' : 'Tidak ada unit tersedia' ?></option>
 <?php foreach ($unit_kategori as $unit): ?>
-<?php $cek = cek_unit_untuk_proyek($unit, $proyek); ?>
-<option value="<?= (int) $unit['id'] ?>"<?= $cek['blokir'] !== '' ? ' disabled' : '' ?><?= $nilai('perlengkapan_id') === (string) $unit['id'] ? ' selected' : '' ?>>
-<?= e(label_unit($unit) . ' — ' . ($cek['blokir'] !== '' ? $cek['blokir'] : ($cek['catatan'] !== '' ? $cek['catatan'] : 'Tersedia'))) ?>
-</option>
+<option value="<?= (int) $unit['id'] ?>"<?= $nilai('perlengkapan_id') === (string) $unit['id'] ? ' selected' : '' ?>><?= e(label_unit($unit)) ?></option>
 <?php endforeach; ?>
 </select>
 <?= $galat_di('perlengkapan_id') ?>
-<p class="petunjuk">Hanya kategori <?= e(nama_kategori($kd['kategori_id'])) ?>. Unit yang bentrok jadwal atau tidak layak tidak bisa dipilih.</p>
+<?php if ($unit_kategori): ?>
+<p class="petunjuk">Hanya unit <?= e(nama_kategori($kd['kategori_id'])) ?> yang aktif, berkondisi Baik, dan belum dialokasikan atau dipinjam.</p>
+<?php else: ?>
+<p class="petunjuk teks-kuning" id="<?= e($id_dialog) ?>-unit-kosong" data-unit-kosong>Tidak ada unit Studio yang tersedia untuk dialokasikan. Kebutuhan ini tetap bisa dipenuhi dengan Rental atau Milik Kru.</p>
+<?php endif; ?>
 </div>
 <div class="baris-bidang" data-saat="sumber=Rental|Milik Kru">
 <div class="bidang">

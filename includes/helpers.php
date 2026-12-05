@@ -309,7 +309,7 @@ function warna_status(string $status): string
     static $peta = [
         'hijau' => ['Selesai', 'Baik', 'Tersedia', 'Terpenuhi', 'Siap', 'Disetujui', 'Dikonfirmasi', 'Kembali', 'Aktif', 'Tepat waktu', 'Sudah Kembali', 'Studio Sudah Kembali', 'Sudah Dikembalikan', 'Diterima', 'Persiapan Dikonfirmasi Selesai', 'Tepat Waktu'],
         'biru' => ['Dijadwalkan', 'Berlangsung', 'Dalam Persiapan', 'Belum Diperiksa', 'Diperiksa Petugas', 'Sedang Keluar', 'Dalam Masa Sewa', 'Siap untuk Dikonfirmasi', 'Ditangani', 'Dipinjam', 'Hari ini', 'Keluar', 'Petugas Inventaris', 'Belum Kembali'],
-        'kuning' => ['Maintenance', 'Sebagian', 'Menunggu', 'Menunggu Konfirmasi', 'Pengembalian Sebagian', 'Mendekati Jatuh Tempo', 'Tempo Vendor Lewat', 'Direncanakan', 'Belum Siap', 'Masih keluar', 'Kembali Sebagian', 'Persiapan Terlambat'],
+        'kuning' => ['Maintenance', 'Sebagian', 'Menunggu', 'Menunggu Konfirmasi', 'Pengembalian Sebagian', 'Mendekati Jatuh Tempo', 'Tempo Vendor Lewat', 'Direncanakan', 'Dialokasikan', 'Belum Siap', 'Masih keluar', 'Kembali Sebagian', 'Persiapan Terlambat'],
         'merah' => ['Terlambat', 'Rusak', 'Hilang', 'Dilaporkan', 'Bentrok', 'Belum Terpenuhi', 'Lewat deadline', 'Tidak Tersedia', 'Nonaktif'],
         'tinta' => ['PIC', 'Super Admin'],
     ];
