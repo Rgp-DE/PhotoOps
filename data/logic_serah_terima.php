@@ -95,6 +95,68 @@ function saldo_alokasi_db(array $ids): array
     return $hasil;
 }
 
+// FIX-06: kewajiban unit Studio proyek yang belum selesai (dibaca di dalam transaksi, setelah proyek dikunci), dari
+// v_saldo_alokasi.sisa_kewajiban: 'belum_kembali' = kode unit yang belum kembali dan belum dilaporkan hilang,
+// 'hilang' = "kode unit (kode laporan)" yang kehilangannya masih ditangani.
+function tanggungan_studio_db(int $proyek_id): array
+{
+    $hasil = ['belum_kembali' => [], 'hilang' => []];
+    foreach (sql_semua("SELECT u.kode_unit, v.hilang_ditangani,
+                               (SELECT i.kode FROM laporan_insiden i JOIN detail_transaksi d ON d.id = i.detail_id
+                                WHERE d.alokasi_id = v.alokasi_id AND i.jenis = 'Hilang' AND i.status <> 'Selesai' ORDER BY i.id LIMIT 1) AS kode_hilang
+                        FROM v_saldo_alokasi v
+                        JOIN alokasi_barang a ON a.id = v.alokasi_id
+                        JOIN perlengkapan u ON u.id = a.perlengkapan_id
+                        WHERE v.proyek_id = :p AND v.sumber = 'Studio' AND v.sisa_kewajiban > 0
+                        ORDER BY u.kode_unit", ['p' => $proyek_id]) as $b) {
+        if ((int) $b['hilang_ditangani'] > 0) {
+            $hasil['hilang'][] = $b['kode_unit'] . ' (' . $b['kode_hilang'] . ')';
+        } else {
+            $hasil['belum_kembali'][] = $b['kode_unit'];
+        }
+    }
+    return $hasil;
+}
+
+// FIX-06: unit Studio yang masih bisa dicatat hilang dari satu baris barang_di_luar(): sudah keluar, sisa fisik 1, belum
+// punya laporan kehilangan untuk barang keluar itu. Pemeriksaan akhir tetap di catat_kehilangan() (dalam kunci).
+function bisa_catat_kehilangan(array $baris): bool
+{
+    return $baris['alokasi']['sumber'] === 'Studio' && $baris['jumlah'] > 0 && empty($baris['hilang'])
+        && !(serah_alokasi((int) $baris['alokasi']['id'])['laporan_hilang'] ?? []);
+}
+
+// Isi dialog "Catat kehilangan" (field + teks informasi) untuk satu alokasi Studio yang sedang di luar.
+function data_dialog_kehilangan(array $alokasi): array
+{
+    $proyek = cari_proyek((int) $alokasi['proyek_id']);
+    $unit = cari_perlengkapan((int) $alokasi['perlengkapan_id']);
+    $serah = serah_alokasi((int) $alokasi['id']);
+    $trx = cari_transaksi((int) ($serah['trx_keluar'] ?? 0));
+    return [
+        'alokasi_id' => (string) $alokasi['id'],
+        'proyek_id' => (string) $alokasi['proyek_id'],
+        '_unit' => $unit ? $unit['kode_unit'] . ' · ' . $unit['nama'] : '?',
+        '_proyek' => $proyek ? $proyek['kode'] . ' · ' . $proyek['nama'] : '?',
+        '_keluar' => $trx ? $trx['kode'] . ' · ' . tgl($trx['waktu'], 'lengkap') . ' · diterima ' . $trx['penerima'] : '?',
+        '_pic' => $proyek ? nama_pengguna($proyek['pic_id']) : '?',
+    ];
+}
+
+// Alasan proyek belum bisa ditutup (Selesai/Dibatalkan) karena kewajiban Studio belum selesai (pesan form).
+function pesan_tanggungan_proyek(array $t, string $status = 'Selesai'): string
+{
+    $bagian = [];
+    if ($t['belum_kembali']) {
+        $bagian[] = count($t['belum_kembali']) . ' unit Studio belum kembali (' . implode(', ', $t['belum_kembali']) . ')';
+    }
+    if ($t['hilang']) {
+        $bagian[] = count($t['hilang']) . ' kehilangan masih ditangani (' . implode(', ', $t['hilang']) . ')';
+    }
+    return 'Proyek belum bisa ditandai ' . $status . ': ' . implode(' dan ', $bagian) . '. Catat pengembaliannya di Serah Terima, catat kehilangan '
+        . 'bila barang memang tidak ditemukan, lalu Super Admin menyelesaikan kasus kehilangannya di Perlengkapan › Insiden.';
+}
+
 // Penerima/penyerah harus PIC atau kru proyek (dibaca di dalam kunci proyek). $aktif = true: akun juga harus Aktif.
 function anggota_tim_db(int $proyek_id, int $pic_id, int $pengguna_id, bool $aktif): bool
 {
@@ -244,6 +306,9 @@ function teks_per_sumber(array $per_sumber): string
 function barang_di_luar(?int $proyek_id = null): array
 {
     // Sprint 3C: 'jumlah' = saldo yang masih di proyek (keluar - akumulasi kembali).
+    // FIX-06: hanya alokasi yang kewajibannya belum selesai (sedang_keluar()). 'hilang' = laporan kehilangan yang masih
+    // ditangani (unit itu tidak dicatat lewat pengembalian biasa, melainkan lewat "Barang ditemukan"); kehilangan yang sudah
+    // diselesaikan Super Admin tidak lagi tampil sebagai barang di luar.
     $hasil = [];
     $transaksi = semua_transaksi();
     foreach (semua_alokasi() as $alokasi) {
@@ -264,6 +329,7 @@ function barang_di_luar(?int $proyek_id = null): array
             'kembali_terakhir' => $serah['kembali_terakhir'] ?? null,
             'trx_keluar' => $transaksi[$serah['trx_keluar']] ?? null,
             'keluar' => $serah['keluar'],
+            'hilang' => $serah['hilang'] ?? null,
         ];
     }
     usort($hasil, fn ($a, $b) => strcmp($a['alokasi']['tgl_selesai'], $b['alokasi']['tgl_selesai']));
@@ -293,6 +359,8 @@ function ringkasan_barang_proyek(?int $proyek_id = null): array
         'unit_studio' => $per_sumber['Studio'],
         'alokasi' => count($luar),
         'pernah_keluar' => $pernah_keluar,
+        // FIX-06: unit Studio di 'unit_studio' yang sedang dalam penanganan kehilangan (masih tanggungan proyek).
+        'hilang_ditangani' => count(array_filter($luar, fn ($b) => $b['hilang'] !== null)),
     ];
 }
 
@@ -484,6 +552,13 @@ function proses_pengembalian(array $proyek, array $item, ?array $penyerah, strin
             $masalah[] = $nama . ': jumlah ' . $total . ' tidak sesuai saldo di proyek (' . $s['sisa'] . ' unit). Pengembalian tidak dicatat dua kali; muat ulang lalu periksa kembali.';
         } elseif ($waktu < max($s['waktu_keluar'], (string) $s['kembali_terakhir'])) {
             $masalah[] = $nama . ': waktu pengembalian tidak boleh sebelum ' . tgl(max($s['waktu_keluar'], (string) $s['kembali_terakhir']), 'lengkap') . '.';
+        } elseif ($a['sumber'] === 'Studio') {
+            // FIX-06: unit yang tercatat hilang tidak diterima lewat pengembalian biasa (dibaca setelah baris unit dikunci;
+            // pencatatan kehilangan juga mengunci proyek -> alokasi -> unit, jadi keduanya tidak bisa bersilangan).
+            $u = sql_satu('SELECT kode_unit, kondisi FROM perlengkapan WHERE id = :id FOR UPDATE', ['id' => $a['perlengkapan_id']]);
+            if (($u['kondisi'] ?? '') === 'Hilang') {
+                $masalah[] = $nama . ': ' . $u['kode_unit'] . ' tercatat hilang. Bila barangnya sudah ditemukan, catat lewat "Barang ditemukan" di laporan kehilangannya (Perlengkapan › Insiden).';
+            }
         }
     }
     if ($masalah) {

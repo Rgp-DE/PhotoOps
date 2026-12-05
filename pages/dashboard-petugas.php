@@ -10,6 +10,7 @@ $tugas = tugas_petugas();
 $di_proyek = ringkasan_barang_proyek();
 $belum_kembali = $di_proyek['daftar'];
 $insiden = kpi_insiden();
+$hilang_r = ringkasan_kehilangan();
 
 $halaman = ['menu' => 'dashboard', 'bagian' => 'Petugas Inventaris', 'judul' => 'Dashboard'];
 require ROOT . '/includes/layout_head.php';
@@ -20,7 +21,7 @@ judul_halaman('Halo, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang')
 <a class="kartu kpi kpi-tautan" href="<?= e(url('pages/serah-terima.php')) ?>"><p class="kpi-label">Siap diserahkan</p><p class="kpi-angka" data-kpi-siap-keluar><?= $tugas['siap_unit'] ?></p><p class="kpi-ket"><?= $tugas['siap_unit'] ? 'unit dari ' . $tugas['siap_proyek'] . ' proyek terkonfirmasi, catat di Serah Terima' : 'belum ada barang yang siap keluar' ?></p></a>
 <a class="kartu kpi kpi-tautan" href="<?= e(url('pages/proyek.php?status=aktif')) ?>"><p class="kpi-label">Persiapan belum dikonfirmasi</p><p class="kpi-angka<?= $tugas['persiapan_terbuka'] ? ' teks-kuning' : '' ?>" data-kpi-persiapan-terbuka><?= count($tugas['persiapan_terbuka']) ?></p><p class="kpi-ket">proyek berjalan atau mulai dalam 14 hari</p></a>
 <a class="kartu kpi kpi-tautan" href="<?= e(url('pages/serah-terima.php')) ?>"><p class="kpi-label">Barang belum kembali</p><p class="kpi-angka<?= $di_proyek['unit'] ? ' teks-biru' : '' ?>" data-kpi-di-proyek><?= $di_proyek['unit'] ?></p><p class="kpi-ket"><?= $di_proyek['unit'] ? e(teks_per_sumber($di_proyek['per_sumber'])) . ' · saldo serah terima' : 'semua barang sudah kembali' ?></p></a>
-<a class="kartu kpi kpi-tautan" href="<?= e(url('pages/perlengkapan.php?tab=insiden')) ?>"><p class="kpi-label">Insiden terbuka</p><p class="kpi-angka<?= $insiden['terbuka'] ? ' teks-kuning' : '' ?>"><?= $insiden['terbuka'] ?></p><p class="kpi-ket"><?= count($tugas['unit']) ?> unit Studio berkondisi Maintenance/Rusak</p></a>
+<a class="kartu kpi kpi-tautan" href="<?= e(url('pages/perlengkapan.php?tab=insiden')) ?>"><p class="kpi-label">Insiden terbuka</p><p class="kpi-angka<?= $insiden['terbuka'] ? ' teks-kuning' : '' ?>"><?= $insiden['terbuka'] ?></p><p class="kpi-ket"><?= count($tugas['unit']) ?> unit Studio berkondisi Maintenance/Rusak/Hilang<?= $hilang_r['ditangani'] ? ' · <span class="teks-merah" data-kpi-hilang-ditangani>' . $hilang_r['ditangani'] . ' kehilangan ditangani</span>' : '' ?></p></a>
 </div>
 
 <div class="grid-2">
@@ -74,12 +75,13 @@ judul_halaman('Halo, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang')
 </li>
 <?php endforeach; ?>
 <?php foreach ($tugas['unit'] as $u): ?>
+<?php $ins_h = $u['unit']['kondisi'] === 'Hilang' ? insiden_hilang_unit((int) $u['unit']['id']) : null; ?>
 <li>
-<a class="daftar-baris daftar-tautan" href="<?= e(url('pages/perlengkapan.php?tab=insiden')) ?>">
-<span class="ikon-bulat ikon-merah"><?= ikon('wrench', 16) ?></span>
+<a class="daftar-baris daftar-tautan" href="<?= e(url('pages/perlengkapan.php?tab=insiden' . ($ins_h ? '#insiden-' . (int) $ins_h['id'] : ''))) ?>">
+<span class="ikon-bulat ikon-merah"><?= ikon($ins_h ? 'search' : 'wrench', 16) ?></span>
 <span class="daftar-utama">
 <span class="daftar-judul"><?= e(label_unit($u['unit'])) ?></span>
-<span class="daftar-sub"><?= $u['insiden'] ? 'Insiden ' . e(implode(', ', $u['insiden'])) : 'Tidak ada insiden terbuka; periksa lalu perbarui kondisinya' ?></span>
+<span class="daftar-sub"><?php if ($ins_h): ?>Hilang · <?= e(teks_status_kehilangan($ins_h)) ?><?php else: ?><?= $u['insiden'] ? 'Insiden ' . e(implode(', ', $u['insiden'])) : 'Tidak ada insiden terbuka; periksa lalu perbarui kondisinya' ?><?php endif; ?></span>
 </span>
 <?= badge($u['unit']['kondisi']) ?>
 </a>

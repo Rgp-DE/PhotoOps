@@ -23,7 +23,7 @@ if (is_post()) {
             'status_aktif' => input('status_aktif') === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
             'catatan' => input('catatan'),
         ];
-        $galat = validasi_unit($data);
+        $galat = validasi_unit($data, $lama_u);
         if ($galat) {
             simpan_form('dialog-unit', $data, $galat);
             muat_ulang();
@@ -40,6 +40,9 @@ if (is_post()) {
                     simpan_form('dialog-unit', $data, ['kondisi' => 'Kondisi tidak bisa diubah menjadi Baik: ' . $lama_u['kode_unit'] . ' masih punya insiden terbuka ('
                         . implode(', ', $hasil['insiden']) . '). Selesaikan insidennya di tab Insiden dengan kondisi akhir Baik, atau simpan perubahan lain dengan kondisi '
                         . $lama_u['kondisi'] . '.']);
+                } elseif ($hasil['status'] === 'hilang') {
+                    // Kondisi tersimpan berubah dari/ke Hilang sejak formulir dibuka (dicek ulang di dalam kunci baris unit).
+                    simpan_form('dialog-unit', ['kondisi' => $hasil['kondisi_lama']] + $data, ['kondisi' => pesan_kondisi_hilang($hasil['kondisi_lama'] === 'Hilang')]);
                 } else {
                     flash('error', 'Unit tidak ditemukan.');
                 }
@@ -74,8 +77,11 @@ if (is_post()) {
         wajib_boleh('insiden.kelola');
         $data = ['perlengkapan_id' => input('perlengkapan_id'), 'jenis' => input('jenis'), 'kondisi' => input('kondisi'), 'proyek_id' => input('proyek_id'), 'deskripsi' => input('deskripsi')];
         $galat = [];
-        if (!preg_match('/^\d{1,9}$/', $data['perlengkapan_id']) || !cari_perlengkapan((int) $data['perlengkapan_id'])) {
+        $unit_lapor = preg_match('/^\d{1,9}$/', $data['perlengkapan_id']) ? cari_perlengkapan((int) $data['perlengkapan_id']) : null;
+        if (!$unit_lapor) {
             $galat['perlengkapan_id'] = 'Pilih unit.';
+        } elseif ($unit_lapor['kondisi'] === 'Hilang') {
+            $galat['perlengkapan_id'] = $unit_lapor['kode_unit'] . ' tercatat hilang; kerusakan baru bisa dilaporkan setelah barangnya ditemukan dan diterima kembali.';
         }
         if (!in_array($data['jenis'], ['Rusak', 'Masalah Teknis'], true)) {
             $galat['jenis'] = 'Pilih jenis.';
@@ -100,7 +106,6 @@ if (is_post()) {
         try {
             // Laporan, kondisi unit, dan riwayat tersimpan di PostgreSQL dalam satu transaksi; kode dari seq_kode_insiden.
             $hasil = catat_insiden_manual((int) $data['perlengkapan_id'], $proyek_insiden, $data['jenis'], $data['deskripsi'], $data['kondisi']);
-            $kode = $hasil['kode'] ?? '';
         } catch (Throwable $e) {
             if (!galat_db($e)) {
                 throw $e;
@@ -109,7 +114,15 @@ if (is_post()) {
             flash('error', 'Insiden belum dicatat karena database sedang bermasalah. Tidak ada data yang berubah; coba lagi.');
             muat_ulang();
         }
-        flash('sukses', 'Insiden ' . $kode . ' dicatat. Unit tidak bisa dialokasikan sampai kondisinya kembali Baik.');
+        if ($hasil['status'] === 'hilang') {
+            simpan_form('dialog-insiden', $data, ['perlengkapan_id' => $unit_lapor['kode_unit'] . ' tercatat hilang; kerusakan baru bisa dilaporkan setelah barangnya ditemukan dan diterima kembali.']);
+            muat_ulang();
+        }
+        if ($hasil['status'] !== 'ok') {
+            flash('error', 'Insiden tidak dicatat: unit tidak ditemukan.');
+            muat_ulang();
+        }
+        flash('sukses', 'Insiden ' . $hasil['kode'] . ' dicatat. Unit tidak bisa dialokasikan sampai kondisinya kembali Baik.');
         arahkan('pages/perlengkapan.php?tab=insiden');
     }
 
@@ -122,6 +135,8 @@ if (is_post()) {
             flash('error', 'Pilih kondisi akhir unit (Baik, Maintenance, atau Rusak) sebelum menyelesaikan insiden.');
         } elseif ($hasil['status'] === 'tidak_ada') {
             flash('error', 'Laporan insiden tidak ditemukan.');
+        } elseif ($hasil['status'] === 'jalur_kehilangan') {
+            flash('error', $hasil['insiden']['kode'] . ' adalah laporan kehilangan. Tutup lewat "Barang ditemukan" bila barang sudah diterima kembali, atau "Selesaikan kehilangan" (Super Admin) bila barang tidak ditemukan.');
         } elseif ($hasil['status'] === 'transisi_tidak_sah') {
             flash('error', $hasil['insiden']['kode'] . ' sudah berstatus ' . $hasil['insiden']['status'] . ', jadi tidak bisa ' . ($aksi === 'tangani_insiden' ? 'ditandai ditangani' : 'diselesaikan') . ' lagi.');
         } elseif ($aksi === 'tangani_insiden') {
@@ -139,6 +154,106 @@ if (is_post()) {
             flash('sukses', $hasil['insiden']['kode'] . ' selesai.' . $ket);
         }
         muat_ulang();
+    }
+
+    if ($aksi === 'selesaikan_kehilangan') {
+        // FIX-06E: keputusan administratif Super Admin bila barang tidak ditemukan. Tidak membuat transaksi Kembali dan tidak
+        // mengubah kondisi Hilang; hanya menutup laporan (siapa, kapan, catatan) sehingga kewajiban unit di proyek selesai.
+        wajib_boleh('kehilangan.selesaikan');
+        $id_ins = preg_match('/^\d{1,9}$/', input('id')) ? (int) input('id') : 0;
+        $catatan = input('catatan');
+        $galat = [];
+        if (mb_strlen($catatan) < 10) {
+            $galat['catatan'] = 'Tulis dasar keputusan minimal 10 karakter, misalnya upaya pencarian yang sudah dilakukan dan tindak lanjutnya.';
+        } elseif (mb_strlen($catatan) > 300) {
+            $galat['catatan'] = 'Catatan maksimal 300 karakter.';
+        }
+        if (input('konfirmasi') !== '1') {
+            $galat['konfirmasi'] = 'Centang pernyataan keputusan penyelesaian tanpa barang ditemukan.';
+        }
+        if ($galat) {
+            simpan_form('dialog-selesaikan-kehilangan', ['id' => (string) $id_ins, 'catatan' => $catatan], $galat);
+            arahkan('pages/perlengkapan.php?tab=insiden');
+        }
+        $hasil = selesaikan_kehilangan($id_ins, $catatan);
+        if ($hasil['status'] === 'ok') {
+            flash('sukses', $hasil['insiden']['kode'] . ' diselesaikan tanpa barang ditemukan. ' . $hasil['unit']['kode_unit'] . ' tetap berkondisi Hilang dan tidak dapat dialokasikan; '
+                . 'tanggungan unit ini di ' . $hasil['proyek']['kode'] . ' selesai. Bila barangnya kelak ditemukan, catat lewat "Barang ditemukan".');
+        } elseif ($hasil['status'] === 'transisi_tidak_sah') {
+            flash('error', $hasil['insiden']['kode'] . ' sudah selesai, jadi tidak diselesaikan lagi.');
+        } else {
+            flash('error', 'Laporan kehilangan tidak ditemukan.');
+        }
+        arahkan('pages/perlengkapan.php?tab=insiden');
+    }
+
+    if ($aksi === 'pulihkan_kehilangan') {
+        // FIX-06F: barang yang dilaporkan hilang ditemukan dan diterima kembali secara fisik, sebelum atau sesudah kasusnya
+        // diselesaikan. Dicatat sebagai transaksi Kembali yang sah dengan kondisi hasil pemeriksaan; status proyek tidak berubah.
+        wajib_boleh('kehilangan.pulihkan');
+        $id_ins = preg_match('/^\d{1,9}$/', input('id')) ? (int) input('id') : 0;
+        $data = ['id' => (string) $id_ins, 'kondisi' => input('kondisi'), 'waktu' => input('waktu'), 'catatan' => input('catatan')];
+        $galat = [];
+        if (!in_array($data['kondisi'], daftar_kondisi(), true)) {
+            $galat['kondisi'] = 'Pilih kondisi hasil pemeriksaan: Baik, Maintenance, atau Rusak.';
+        }
+        $kini = date('Y-m-d H:i', strtotime(sekarang()));
+        $waktu = waktu_tegas($data['waktu']);
+        if (!$waktu) {
+            $galat['waktu'] = 'Isi waktu barang diterima kembali dengan tanggal dan jam yang valid.';
+        } elseif ($waktu > $kini) {
+            $galat['waktu'] = 'Waktu diterima tidak boleh melewati saat ini (' . tgl($kini, 'lengkap') . ').';
+        }
+        if (mb_strlen($data['catatan']) > 300) {
+            $galat['catatan'] = 'Catatan maksimal 300 karakter.';
+        } elseif ($data['kondisi'] !== 'Baik' && $data['kondisi'] !== '' && mb_strlen($data['catatan']) < 5) {
+            $galat['catatan'] = 'Jelaskan masalah barang yang ditemukan dalam kondisi Maintenance atau Rusak.';
+        }
+        if (input('konfirmasi') !== '1') {
+            $galat['konfirmasi'] = 'Centang pernyataan bahwa barang sudah diterima kembali dan kondisinya sudah diperiksa.';
+        }
+        if ($galat) {
+            simpan_form('dialog-pulihkan-kehilangan', $data, $galat);
+            arahkan('pages/perlengkapan.php?tab=insiden');
+        }
+        try {
+            $hasil = pulihkan_kehilangan($id_ins, $data['kondisi'], $waktu, $data['catatan']);
+        } catch (Throwable $e) {
+            if (!galat_db($e)) {
+                throw $e;
+            }
+            error_log('PhotoOps: pemulihan kehilangan gagal: ' . $e->getMessage());
+            flash('error', 'Barang ditemukan belum dicatat karena database sedang bermasalah. Tidak ada data yang berubah; coba lagi.');
+            arahkan('pages/perlengkapan.php?tab=insiden');
+        }
+        $kode_ins = $hasil['insiden']['kode'] ?? '';
+        switch ($hasil['status']) {
+            case 'ok':
+                $pesan = $hasil['kode'] . ': ' . $hasil['unit']['kode_unit'] . ' ditemukan dan diterima kembali dari ' . $hasil['proyek']['kode'] . ' dengan kondisi ' . $hasil['kondisi'] . '. ';
+                $pesan .= $hasil['setelah_selesai'] ? $kode_ins . ' sudah diselesaikan sebelumnya; hasil penyelesaian itu tetap tercatat.' : $kode_ins . ' ditutup dengan hasil Ditemukan.';
+                $pesan .= $hasil['insiden_baru'] ? ' Insiden ' . $hasil['insiden_baru'] . ' dicatat karena kondisinya ' . $hasil['kondisi'] . '.' : ' Unit kembali bisa dialokasikan.';
+                flash($hasil['insiden_baru'] ? 'info' : 'sukses', $pesan);
+                break;
+            case 'sudah_ditemukan':
+            case 'sudah_kembali':
+                flash('error', $kode_ins . ': barangnya sudah tercatat ditemukan dan diterima kembali. Tidak dicatat dua kali.');
+                break;
+            case 'kondisi_berubah':
+                flash('error', $kode_ins . ': kondisi ' . $hasil['unit']['kode_unit'] . ' sudah ' . $hasil['unit']['kondisi'] . ', bukan Hilang. Muat ulang lalu periksa kembali.');
+                break;
+            case 'waktu_tidak_sah':
+                simpan_form('dialog-pulihkan-kehilangan', $data, ['waktu' => 'Waktu diterima tidak boleh sebelum barang keluar, pengembalian sebelumnya, atau laporan kehilangan (' . tgl($hasil['batas'], 'lengkap') . ').']);
+                break;
+            case 'insiden_terbuka':
+                simpan_form('dialog-pulihkan-kehilangan', $data, ['kondisi' => 'Kondisi tidak bisa Baik: unit masih punya insiden terbuka (' . implode(', ', $hasil['lain']) . '). Pilih Maintenance atau Rusak, lalu selesaikan insidennya setelah diperiksa.']);
+                break;
+            case 'kondisi_tidak_sah':
+                simpan_form('dialog-pulihkan-kehilangan', $data, ['kondisi' => 'Pilih kondisi hasil pemeriksaan: Baik, Maintenance, atau Rusak.']);
+                break;
+            default:
+                flash('error', 'Laporan kehilangan tidak ditemukan.');
+        }
+        arahkan('pages/perlengkapan.php?tab=insiden');
     }
 
     $modal_rental = ['terima_rental' => 'dialog-terima-rental', 'atur_jatuh_tempo' => 'dialog-atur-tempo', 'perpanjang_rental' => 'dialog-perpanjang-rental', 'kembalikan_vendor' => 'dialog-kembali-vendor'];
@@ -183,6 +298,7 @@ $ringkas = ringkasan_pemakaian();
 $terbuka = insiden_terbuka();
 $eksternal = daftar_barang_eksternal();
 $ringkas_eks = ringkasan_eksternal($eksternal);
+$hilang_ringkas = ringkasan_kehilangan();
 
 $halaman = ['menu' => 'perlengkapan', 'bagian' => 'Inventaris', 'judul' => 'Perlengkapan'];
 require ROOT . '/includes/layout_head.php';
@@ -202,7 +318,7 @@ judul_halaman('Perlengkapan', $tab === 'eksternal' ? 'Barang Rental dan Milik Kr
 <div class="kartu kpi"><p class="kpi-label">Tersedia</p><p class="kpi-angka teks-hijau"><?= $ringkas['Tersedia'] ?></p><p class="kpi-ket">Siap dialokasikan</p></div>
 <div class="kartu kpi" data-kpi-dialokasikan><p class="kpi-label">Dialokasikan</p><p class="kpi-angka teks-kuning"><?= $ringkas['Dialokasikan'] ?></p><p class="kpi-ket">Dipesan proyek, belum diserahkan</p></div>
 <div class="kartu kpi"><p class="kpi-label">Dipinjam</p><p class="kpi-angka teks-biru"><?= $ringkas['Dipinjam'] ?></p><p class="kpi-ket">Sedang di luar studio</p></div>
-<div class="kartu kpi"><p class="kpi-label">Tidak tersedia</p><p class="kpi-angka teks-merah"><?= $ringkas['Tidak Tersedia'] ?></p><p class="kpi-ket">Maintenance, rusak, atau nonaktif</p></div>
+<div class="kartu kpi"><p class="kpi-label">Tidak tersedia</p><p class="kpi-angka teks-merah"><?= $ringkas['Tidak Tersedia'] ?></p><p class="kpi-ket">Maintenance, rusak, hilang, atau nonaktif<?= $hilang_ringkas['unit_hilang'] ? ' · <span class="teks-merah" data-kpi-unit-hilang>' . $hilang_ringkas['unit_hilang'] . ' hilang</span>' : '' ?></p></div>
 </div>
 <?php endif; ?>
 
@@ -444,10 +560,12 @@ $info_proyek = isset($b['serah']['kembali'])
 <?php
 $f_kategori = query('kategori');
 $f_status = query('status');
+$f_kondisi = in_array(query('kondisi'), daftar_kondisi_unit(), true) ? query('kondisi') : '';
 $kata = query('q');
-$unit_tampil = array_filter(semua_perlengkapan(), function ($u) use ($f_kategori, $f_status, $kata) {
+$unit_tampil = array_filter(semua_perlengkapan(), function ($u) use ($f_kategori, $f_status, $f_kondisi, $kata) {
     return ($f_kategori === '' || (string) $u['kategori_id'] === $f_kategori)
         && ($f_status === '' || status_pemakaian($u) === $f_status)
+        && ($f_kondisi === '' || $u['kondisi'] === $f_kondisi)
         && cocok($kata, $u['kode_unit'], $u['nama'], $u['merek']);
 });
 ?>
@@ -465,6 +583,12 @@ $unit_tampil = array_filter(semua_perlengkapan(), function ($u) use ($f_kategori
 <?= opsi(['Tersedia' => 'Tersedia', 'Dialokasikan' => 'Dialokasikan', 'Dipinjam' => 'Dipinjam', 'Tidak Tersedia' => 'Tidak tersedia'], $f_status, 'Semua status') ?>
 </select>
 </div>
+<div class="bidang">
+<label for="saring-kondisi">Kondisi</label>
+<select id="saring-kondisi" name="kondisi" data-kirim-otomatis>
+<?= opsi(array_combine(daftar_kondisi_unit(), daftar_kondisi_unit()), $f_kondisi, 'Semua kondisi') ?>
+</select>
+</div>
 <div class="bidang bidang-lebar">
 <label for="saring-cari">Cari</label>
 <div class="cari cari-isi">
@@ -472,7 +596,7 @@ $unit_tampil = array_filter(semua_perlengkapan(), function ($u) use ($f_kategori
 <input id="saring-cari" type="search" name="q" value="<?= e($kata) ?>" placeholder="Kode, model, atau merek">
 </div>
 </div>
-<?php if ($f_kategori !== '' || $f_status !== '' || $kata !== ''): ?>
+<?php if ($f_kategori !== '' || $f_status !== '' || $f_kondisi !== '' || $kata !== ''): ?>
 <a href="<?= e(url('pages/perlengkapan.php')) ?>" class="btn btn-sekunder btn-kecil saring-reset"><?= ikon('x', 16) ?><span>Reset</span></a>
 <?php endif; ?>
 </form>
@@ -504,7 +628,7 @@ $ket = keterangan_status_unit((int) $u['id']);
 <td data-label="Pemakaian">
 <?= badge($status) ?>
 <?php if ($ket['utama'] !== ''): ?>
-<div class="kecil redup teks-pecah" data-unit-di-proyek><?= e($ket['utama']) ?></div>
+<div class="kecil <?= $ket['hilang'] ? 'teks-merah' : 'redup' ?> teks-pecah" data-unit-di-proyek><?= e($ket['utama']) ?><?php if ($ket['hilang']): ?> · <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $ket['hilang']['id'])) ?>">Lihat laporan</a><?php endif; ?></div>
 <?php endif; ?>
 <?php foreach ($ket['lain'] as $baris_lain): ?>
 <div class="kecil teks-kuning teks-pecah" data-unit-konflik><?= e($baris_lain) ?></div>
@@ -534,7 +658,7 @@ $ket = keterangan_status_unit((int) $u['id']);
 <?php $insiden = daftar_insiden(); ?>
 <section class="kartu">
 <div class="kartu-kepala">
-<div><h2>Laporan insiden</h2><p><?= count($terbuka) ?> terbuka dari <?= count($insiden) ?> laporan. Insiden untuk unit inventaris Studio, termasuk yang tercatat otomatis saat pengembalian. Kondisi barang Rental dan Milik Kru tidak dikelola sebagai insiden; lihat Barang eksternal atau Serah Terima.</p></div>
+<div><h2>Laporan insiden</h2><p><?= count($terbuka) ?> terbuka dari <?= count($insiden) ?> laporan<?= $hilang_ringkas['ditangani'] + $hilang_ringkas['diselesaikan'] ? ' · kehilangan: ' . $hilang_ringkas['ditangani'] . ' ditangani, ' . $hilang_ringkas['diselesaikan'] . ' diselesaikan tanpa barang' : '' ?>. Insiden untuk unit inventaris Studio, termasuk yang tercatat otomatis saat pengembalian dan kehilangan yang dicatat di Serah Terima. Kondisi barang Rental dan Milik Kru tidak dikelola sebagai insiden; lihat Barang eksternal atau Serah Terima.</p></div>
 </div>
 <?php if (!$insiden): ?>
 <?= kosong('Belum ada insiden', 'Laporan kerusakan atau masalah teknis akan muncul di sini.') ?>
@@ -544,19 +668,40 @@ $ket = keterangan_status_unit((int) $u['id']);
 <thead><tr><th>Insiden</th><th>Unit</th><th>Deskripsi</th><th>Status</th><?= boleh('insiden.kelola') ? '<th><span class="sr">Aksi</span></th>' : '' ?></tr></thead>
 <tbody>
 <?php foreach ($insiden as $i): ?>
-<?php $u = cari_perlengkapan((int) $i['perlengkapan_id']); $p = $i['proyek_id'] ? cari_proyek((int) $i['proyek_id']) : null; ?>
-<tr>
+<?php $u = cari_perlengkapan((int) $i['perlengkapan_id']); $p = $i['proyek_id'] ? cari_proyek((int) $i['proyek_id']) : null; $hilang_i = $i['jenis'] === 'Hilang'; ?>
+<tr id="insiden-<?= (int) $i['id'] ?>"<?= $hilang_i ? ' data-insiden-hilang' : '' ?>>
 <td data-label="Insiden"><strong><?= e($i['kode']) ?></strong><div class="kecil redup"><?= e($i['jenis']) ?> · <?= e(tgl($i['waktu'], 'singkat_jam')) ?></div></td>
 <td data-label="Unit"><?= e(label_unit($u)) ?><div class="kecil redup"><?= $p ? e($p['kode']) . ' · ' : '' ?>dilapor <?= e(nama_pengguna($i['pelapor_id'])) ?></div></td>
 <td data-label="Deskripsi" class="sel-teks"><?= e($i['deskripsi']) ?></td>
-<td data-label="Status"><?= badge($i['status']) ?></td>
+<td data-label="Status"><?= badge($i['status']) ?>
+<?php if ($hilang_i && $i['hasil'] !== null): ?>
+<?= badge($i['hasil'] === 'Ditemukan' ? 'Ditemukan' : 'Hilang', $i['hasil'] === 'Ditemukan' ? 'Ditemukan' : 'Tidak ditemukan') ?>
+<?php endif; ?>
+<?php if ($i['diselesaikan_pada']): ?>
+<div class="kecil redup">Diselesaikan <?= e(nama_pengguna($i['diselesaikan_oleh'])) ?> · <?= e(tgl($i['diselesaikan_pada'], 'singkat_jam')) ?></div>
+<?php endif; ?>
+<?php if ($i['catatan_selesai'] !== ''): ?>
+<div class="kecil redup sel-teks"><?= e($i['catatan_selesai']) ?></div>
+<?php endif; ?>
+<?php if ($hilang_i && $i['hasil'] === 'Tidak Ditemukan' && $i['alokasi_id'] && (serah_alokasi((int) $i['alokasi_id'])['sisa'] ?? 1) === 0): ?>
+<div class="kecil teks-hijau">Barang kemudian ditemukan · unit kini <?= e($u['kondisi']) ?></div>
+<?php endif; ?>
+</td>
 <?php if (boleh('insiden.kelola')): ?>
 <td class="kolom-aksi">
 <div class="aksi-baris">
 <?php if ($i['status'] === 'Dilaporkan'): ?>
 <?= tombol_konfirmasi(['label' => 'Tangani', 'ikon' => 'wrench', 'aksi' => 'tangani_insiden', 'id' => $i['id'], 'judul' => 'Tangani ' . $i['kode'] . '?', 'pesan' => label_unit($u) . ' sedang diperbaiki atau diservis.', 'tombol' => 'Tandai ditangani', 'aman' => true]) ?>
 <?php endif; ?>
-<?php if ($i['status'] !== 'Selesai'): ?>
+<?php if ($hilang_i): ?>
+<?php $isi_k = ['id' => $i['id'], 'catatan' => ''] + teks_dialog_kehilangan($i); ?>
+<?php if (bisa_pulihkan_kehilangan($i) && boleh('kehilangan.pulihkan')): ?>
+<?= tombol_modal('dialog-pulihkan-kehilangan', 'Barang ditemukan', $isi_k + ['kondisi' => '', 'waktu' => waktu_input(sekarang())], 'package', 'btn btn-sekunder btn-kecil') ?>
+<?php endif; ?>
+<?php if ($i['status'] !== 'Selesai' && boleh('kehilangan.selesaikan')): ?>
+<?= tombol_modal('dialog-selesaikan-kehilangan', 'Selesaikan kehilangan', $isi_k, 'ban', 'btn btn-sekunder btn-kecil') ?>
+<?php endif; ?>
+<?php elseif ($i['status'] !== 'Selesai'): ?>
 <?= tombol_modal('dialog-selesai-insiden', 'Selesai', ['id' => $i['id'], '_judul' => 'Selesaikan ' . $i['kode'], '_sub' => label_unit($u) . ' · kondisi sekarang ' . ($u['kondisi'] ?? '—')], 'check', 'btn btn-sekunder btn-kecil') ?>
 <?php endif; ?>
 </div>

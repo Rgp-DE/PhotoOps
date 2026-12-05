@@ -473,8 +473,11 @@ cek('R14 unit Dipinjam tidak ditawarkan dan POST langsung ditolak "Sedang dipinj
 $h = minta('admin', SA, $D, ['id' => (string) $pB], ['aksi' => 'simpan_proyek', 'id' => (string) $pB, 'nama' => 'UJIRU Beta', 'klien' => 'Klien Uji', 'lokasi' => 'Malang',
     'mulai' => '2027-12-20T08:00', 'selesai' => '2027-12-20T17:00', 'deadline_persiapan' => '2027-12-19T20:00', 'pic_id' => (string) RIZKY, 'status' => 'Selesai', 'catatan' => '']);
 $baris = baris_unit($K4, ['status' => 'Dipinjam']);
-cek('R15 proyek ditandai Selesai saat barang belum kembali: unit tetap Dipinjam (tanggal/status proyek tidak melepas)',
-    satu('SELECT status FROM proyek WHERE id = :p', ['p' => $pB]) === 'Selesai' && badge_di($baris, 'Dipinjam', 'biru') && str_contains($baris, 'Masih di UJIRU Beta'), $h['pesan'] . $h['galat']);
+// FIX-06 (aturan penyelesaian proyek): sebelumnya proyek boleh ditandai Selesai walau unit Studio belum kembali (R15 lama).
+// Sekarang ditolak dengan alasan yang menyebut unitnya; unit tetap Dipinjam.
+cek('R15 proyek TIDAK bisa ditandai Selesai saat unit Studio belum kembali (FIX-06); unit tetap Dipinjam',
+    satu('SELECT status FROM proyek WHERE id = :p', ['p' => $pB]) !== 'Selesai' && str_contains($h['galat'], 'belum bisa ditandai Selesai') && str_contains($h['galat'], $K4)
+    && badge_di($baris, 'Dipinjam', 'biru') && str_contains($baris, 'Masih di UJIRU Beta'), $h['pesan'] . $h['galat']);
 $h = kembalikan($pB, $aB2, 'Baik');
 $baris = baris_unit($K4);
 cek('R16 dikembalikan Baik -> reservasi lepas, unit Tersedia dan bisa dialokasikan lagi',

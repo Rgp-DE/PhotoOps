@@ -1,7 +1,8 @@
 -- PhotoOps x Supabase - langkah 6: verifikasi READ-ONLY setelah langkah 1-5 (termasuk \password).
 --   psql "<koneksi admin>" -v ON_ERROR_STOP=1 -f database/supabase/05_verifikasi.sql
 -- Setiap pemeriksaan dicetak OK/GAGAL; bila ada yang GAGAL, skrip berakhir dengan error (exit code bukan 0).
--- Angka acuan sama dengan database lokal (31 FK, 14 UNIQUE, 27 CHECK, 17 sequence, 34 index) ditambah tabel sesi_php.
+-- Angka acuan sama dengan database lokal (32 FK, 14 UNIQUE, 29 CHECK, 17 sequence, 34 index) ditambah tabel sesi_php.
+-- FIX-06 (migrasi 006): +1 FK (laporan_insiden.diselesaikan_oleh), +2 CHECK (laporan_insiden.hasil, ck_insiden_kehilangan).
 
 \set ON_ERROR_STOP on
 \if :{?app_role}
@@ -45,8 +46,8 @@ BEGIN
             ('17 sequence (3 kode dokumen + 14 identity)', (SELECT COUNT(*) FROM objek WHERE relkind = 'S') = 17
                 AND (SELECT COUNT(*) FROM objek WHERE relname IN ('seq_kode_proyek', 'seq_kode_transaksi', 'seq_kode_insiden')) = 3,
                 (SELECT COUNT(*) FROM objek WHERE relkind = 'S')::text),
-            ('31 FOREIGN KEY, 14 UNIQUE, 28 CHECK', (SELECT COUNT(*) FROM kendala WHERE contype = 'f') = 31
-                AND (SELECT COUNT(*) FROM kendala WHERE contype = 'u') = 14 AND (SELECT COUNT(*) FROM kendala WHERE contype = 'c') = 28,
+            ('32 FOREIGN KEY, 14 UNIQUE, 30 CHECK', (SELECT COUNT(*) FROM kendala WHERE contype = 'f') = 32
+                AND (SELECT COUNT(*) FROM kendala WHERE contype = 'u') = 14 AND (SELECT COUNT(*) FROM kendala WHERE contype = 'c') = 30,
                 format('FK %s, UNIQUE %s, CHECK %s', (SELECT COUNT(*) FROM kendala WHERE contype = 'f'),
                     (SELECT COUNT(*) FROM kendala WHERE contype = 'u'), (SELECT COUNT(*) FROM kendala WHERE contype = 'c'))),
             ('36 index', (SELECT COUNT(*) FROM objek WHERE relkind = 'i') = 36, (SELECT COUNT(*) FROM objek WHERE relkind = 'i')::text),
@@ -81,7 +82,21 @@ BEGIN
             ('sequence kode dokumen sejajar dengan data', NOT seed_ada OR (
                 (SELECT last_value FROM photoops.seq_kode_proyek) >= (SELECT MAX(CAST(SUBSTRING(kode FROM 5) AS INTEGER)) FROM photoops.proyek)
                 AND (SELECT last_value FROM photoops.seq_kode_transaksi) >= (SELECT MAX(CAST(SUBSTRING(kode FROM 5) AS INTEGER)) FROM photoops.transaksi_barang)
-                AND (SELECT last_value FROM photoops.seq_kode_insiden) >= (SELECT MAX(CAST(SUBSTRING(kode FROM 5) AS INTEGER)) FROM photoops.laporan_insiden)), '')
+                AND (SELECT last_value FROM photoops.seq_kode_insiden) >= (SELECT MAX(CAST(SUBSTRING(kode FROM 5) AS INTEGER)) FROM photoops.laporan_insiden)), ''),
+            -- FIX-06 (migrasi 006).
+            ('migrasi 006: kolom penyelesaian insiden dan kolom saldo kehilangan ada', (SELECT COUNT(*) FROM information_schema.columns
+                WHERE table_schema = 'photoops' AND ((table_name = 'laporan_insiden' AND column_name IN ('hasil', 'diselesaikan_pada', 'diselesaikan_oleh', 'catatan_selesai'))
+                    OR (table_name = 'v_saldo_alokasi' AND column_name IN ('hilang_ditangani', 'hilang_selesai', 'sisa_kewajiban')))) = 7, ''),
+            ('saldo alokasi: tidak negatif, sisa = sisa_kewajiban + hilang_selesai', NOT EXISTS (SELECT 1 FROM photoops.v_saldo_alokasi
+                WHERE sisa < 0 OR sisa_kewajiban < 0 OR hilang_selesai < 0 OR sisa <> sisa_kewajiban + hilang_selesai), ''),
+            ('laporan kehilangan merujuk barang keluar Studio untuk unit dan proyek yang sama', NOT EXISTS (
+                SELECT 1 FROM photoops.laporan_insiden i
+                LEFT JOIN photoops.detail_transaksi d ON d.id = i.detail_id
+                LEFT JOIN photoops.transaksi_barang tb ON tb.id = d.transaksi_id
+                LEFT JOIN photoops.alokasi_barang a ON a.id = d.alokasi_id
+                LEFT JOIN photoops.kebutuhan_proyek k ON k.id = a.kebutuhan_id
+                WHERE i.jenis = 'Hilang' AND (tb.jenis IS DISTINCT FROM 'Keluar' OR a.sumber IS DISTINCT FROM 'Studio'
+                    OR a.perlengkapan_id IS DISTINCT FROM i.perlengkapan_id OR i.proyek_id IS DISTINCT FROM k.proyek_id)), '')
         ) AS t(cek, ok, info)
     LOOP
         RAISE NOTICE '%  %', CASE WHEN r.ok THEN 'OK   ' ELSE 'GAGAL' END,

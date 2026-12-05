@@ -106,15 +106,20 @@ function insiden_terbuka_unit(int $unit_id): array
         ['u' => $unit_id]), 'kode');
 }
 
-// Hasil: ['status' => ok | tidak_ada | insiden_terbuka, 'insiden' => kode insiden terbuka].
+// Hasil: ['status' => ok | tidak_ada | insiden_terbuka | hilang, 'insiden' => kode insiden terbuka].
 // Kondisi tidak boleh diubah MENJADI Baik selama unit masih punya insiden terbuka (selesaikan insidennya dengan kondisi akhir
 // Baik). Perubahan data lain, atau kondisi yang memang sudah Baik, tetap boleh.
+// FIX-06: kondisi Hilang tidak bisa dipasang atau dilepas lewat form unit (status 'hilang'); Hilang hanya dicatat lewat
+// catat_kehilangan() dan dilepas lewat pulihkan_kehilangan(). Data lain unit Hilang (nama, catatan, status aktif) tetap bisa diubah.
 function ubah_unit(int $id, array $isi): array
 {
     $hasil = sql_transaksi(function () use ($id, $isi) {
         $lama = sql_satu('SELECT kode_unit, kondisi, status_aktif FROM perlengkapan WHERE id = :id FOR UPDATE', ['id' => $id]);
         if (!$lama) {
             return ['status' => 'tidak_ada'];
+        }
+        if (($lama['kondisi'] === 'Hilang') !== ($isi['kondisi'] === 'Hilang')) {
+            return ['status' => 'hilang', 'kondisi_lama' => $lama['kondisi']];
         }
         if ($isi['kondisi'] === 'Baik' && $lama['kondisi'] !== 'Baik') {
             $terbuka = insiden_terbuka_unit($id);
@@ -146,10 +151,15 @@ function ubah_unit(int $id, array $isi): array
 // sebagai aksi 'Insiden', jadi di sini tidak dicatat lagi agar tidak tampil ganda.
 // Dipanggil di dalam transaksi insiden SESUDAH baris unit dikunci. Pengaman terakhir: kondisi tidak pernah menjadi Baik selama
 // masih ada insiden terbuka untuk unit itu (pengecualian membatalkan seluruh transaksi pemanggil).
-function ubah_kondisi_unit(int $id, string $kondisi): void
+// FIX-06: unit Hilang hanya boleh berubah kondisi lewat pemulihan barang ditemukan ($pemulihan = true, pulihkan_kehilangan()).
+function ubah_kondisi_unit(int $id, string $kondisi, bool $pemulihan = false): void
 {
     if ($kondisi === 'Baik' && insiden_terbuka_unit($id)) {
         throw new LogicException('Kondisi unit #' . $id . ' tidak boleh menjadi Baik selama masih ada insiden terbuka.');
+    }
+    $kini = sql_satu('SELECT kondisi FROM perlengkapan WHERE id = :id', ['id' => $id]);
+    if (!$pemulihan && ($kini['kondisi'] ?? '') === 'Hilang' && $kondisi !== 'Hilang') {
+        throw new LogicException('Kondisi unit #' . $id . ' Hilang hanya bisa diubah lewat pemulihan barang ditemukan.');
     }
     sql_jalankan('UPDATE perlengkapan SET kondisi = :kondisi WHERE id = :id', ['kondisi' => $kondisi, 'id' => $id]);
     semua_perlengkapan(true);
@@ -175,21 +185,33 @@ function label_unit(?array $unit): string
     return $unit ? $unit['kode_unit'] . ' · ' . $unit['nama'] : 'Unit tidak ditemukan';
 }
 
+// Kondisi hasil pemeriksaan fisik (pengembalian, rental, penutupan insiden, form unit). Barang hilang tidak diperiksa,
+// jadi Hilang bukan bagian daftar ini.
 function daftar_kondisi(): array
 {
     return ['Baik', 'Maintenance', 'Rusak'];
+}
+
+// Semua kondisi unit Studio (perlengkapan.kondisi), untuk tampilan dan saringan. Hilang hanya dicatat lewat catat_kehilangan().
+function daftar_kondisi_unit(): array
+{
+    return ['Baik', 'Maintenance', 'Rusak', 'Hilang'];
 }
 
 function indeks_serah(): array
 {
     static $cache = null;
     static $tanda = '';
-    $tanda_baru = count(semua_transaksi()) . ':' . count(semua_detail_transaksi());
+    $tanda_baru = count(semua_transaksi()) . ':' . count(semua_detail_transaksi()) . ':' . versi_data_unit() . ':' . count(semua_insiden());
     if ($cache !== null && $tanda === $tanda_baru) {
         return $cache;
     }
     // Sprint 3C: satu detail Keluar per alokasi; pengembalian boleh beberapa baris (sebagian / per kondisi).
     // Baris lama tanpa field jumlah dihitung 1 unit. 'kembali' hanya diisi bila seluruh jumlah keluar sudah kembali.
+    // FIX-06 (sama dengan v_saldo_alokasi): 'sisa' tetap saldo FISIK (keluar - kembali fisik). 'hilang' = laporan kehilangan
+    // yang masih ditangani, 'hilang_selesai' = laporan yang diselesaikan tanpa barang ditemukan DAN barangnya masih belum kembali
+    // fisik (nilai operasional; bila barang kemudian ditemukan dan diterima kembali menjadi null), 'kewajiban' = sisa fisik
+    // dikurangi kehilangan yang diselesaikan itu (minimal 0). Riwayat semua laporan kehilangan tetap di 'laporan_hilang'.
     $cache = [];
     $transaksi = semua_transaksi();
     foreach (semua_detail_transaksi() as $detail) {
@@ -216,11 +238,23 @@ function indeks_serah(): array
             $cache[$aid]['trx_kembali_daftar'][] = $trx['id'];
         }
     }
+    $kehilangan = indeks_kehilangan()['alokasi'];
     foreach ($cache as $aid => $s) {
         $keluar = $s['jumlah_keluar'] ?? 0;
         $kembali = $s['jumlah_kembali'] ?? 0;
         $cache[$aid]['jumlah_kembali'] = $kembali;
         $cache[$aid]['sisa'] = max(0, $keluar - $kembali);
+        $cache[$aid]['hilang'] = null;
+        $cache[$aid]['hilang_selesai'] = null;
+        foreach ($kehilangan[$aid] ?? [] as $ins) {
+            if ($ins['status'] !== 'Selesai') {
+                $cache[$aid]['hilang'] = $ins;
+            } elseif ($ins['hasil'] === 'Tidak Ditemukan' && $cache[$aid]['sisa'] > 0) {
+                $cache[$aid]['hilang_selesai'] = $ins;
+            }
+        }
+        $cache[$aid]['laporan_hilang'] = $kehilangan[$aid] ?? [];
+        $cache[$aid]['kewajiban'] = max(0, $cache[$aid]['sisa'] - ($cache[$aid]['hilang_selesai'] ? 1 : 0));
         $rincian = $s['kondisi_rincian'] ?? [];
         $cache[$aid]['kondisi_ringkas'] = !empty($rincian['Rusak']) ? 'Rusak' : (!empty($rincian['Maintenance']) ? 'Maintenance' : ($kembali ? 'Baik' : ''));
         if (isset($s['keluar'])) {
@@ -241,10 +275,12 @@ function serah_alokasi(int $alokasi_id): array
     return indeks_serah()[$alokasi_id] ?? [];
 }
 
+// Barang masih menjadi tanggungan proyek: sudah keluar dan kewajibannya belum selesai (belum kembali fisik, dan bukan
+// kehilangan yang sudah diselesaikan Super Admin). Kehilangan yang masih ditangani tetap terhitung.
 function sedang_keluar(array $alokasi): bool
 {
     $serah = serah_alokasi($alokasi['id']);
-    return isset($serah['keluar']) && !isset($serah['kembali']);
+    return isset($serah['keluar']) && ($serah['kewajiban'] ?? 0) > 0;
 }
 
 function sudah_kembali(array $alokasi): bool
@@ -260,7 +296,9 @@ function sudah_kembali(array $alokasi): bool
 //   Dialokasikan   = reservasi aktif: alokasi selain Dibatalkan yang belum pernah keluar, milik proyek yang masih aktif
 //                    (Draf/Dijadwalkan/Berlangsung). Berlaku sejak alokasi disimpan (Direncanakan maupun Dikonfirmasi),
 //                    tidak berakhir karena tanggal proyek lewat.
-//   Tidak Tersedia = tidak dipinjam/dialokasikan, tetapi Nonaktif atau kondisi bukan Baik.
+//   Tidak Tersedia = tidak dipinjam/dialokasikan, tetapi Nonaktif atau kondisi bukan Baik. FIX-06: unit berkondisi Hilang
+//                    SELALU Tidak Tersedia (prioritas tertinggi), juga bila masih tercatat keluar atau punya reservasi lama;
+//                    konteks proyek dan laporan kehilangannya tampil di keterangan_status_unit().
 //   Tersedia       = selain itu.
 // Reservasi lepas bila alokasinya dibatalkan/dihapus, proyeknya Selesai/Dibatalkan, atau barangnya sudah keluar lalu
 // kembali penuh. Pemeriksaan yang mengikat (di dalam transaksi, setelah baris unit dikunci) ada di ikatan_unit_db().
@@ -295,7 +333,8 @@ function indeks_status_unit(): array
         }
         $serah = serah_alokasi($a['id']);
         if (isset($serah['keluar'])) {
-            if (!isset($serah['kembali'])) {
+            // FIX-06: kehilangan yang sudah diselesaikan tidak lagi dihitung sebagai peminjaman (sedang_keluar()).
+            if (sedang_keluar($a)) {
                 $ikat[$a['perlengkapan_id']]['pinjam'][] = $a;
             }
             continue;
@@ -312,7 +351,7 @@ function indeks_status_unit(): array
         usort($reservasi, fn ($a, $b) => [$a['tgl_mulai'], $a['id']] <=> [$b['tgl_mulai'], $b['id']]);
         $layak = $unit['status_aktif'] === 'Aktif' && $unit['kondisi'] === 'Baik';
         $cache[$id] = [
-            'status' => $pinjam ? 'Dipinjam' : ($reservasi ? 'Dialokasikan' : ($layak ? 'Tersedia' : 'Tidak Tersedia')),
+            'status' => $unit['kondisi'] === 'Hilang' ? 'Tidak Tersedia' : ($pinjam ? 'Dipinjam' : ($reservasi ? 'Dialokasikan' : ($layak ? 'Tersedia' : 'Tidak Tersedia'))),
             'pinjam' => $pinjam,
             'reservasi' => $reservasi,
         ];
@@ -340,11 +379,28 @@ function alokasi_keluar_unit(int $unit_id): ?array
 // Keterangan proyek untuk status pemakaian (nama acara dari relasi proyek, bukan kode). Data lama bisa memiliki lebih dari
 // satu reservasi atau reservasi di samping peminjaman; semuanya disebut agar konflik terlihat, tidak dipilih salah satu.
 // Hasil: ['utama' => teks, 'lain' => [teks...], 'konflik' => bool].
+// FIX-06: unit Hilang memakai laporan kehilangan terakhirnya sebagai konteks utama ('hilang' => laporan): nama proyek tempat
+// barang hilang dan status penanganannya. Reservasi lain yang masih tercatat ditampilkan sebagai peringatan (unit tidak bisa
+// dipakai; alokasinya perlu dibatalkan atau diganti), bukan sebagai konflik data lama.
 function keterangan_status_unit(int $unit_id): array
 {
     $info = info_status_unit($unit_id);
     $nama = fn (array $a) => cari_proyek($a['proyek_id'])['nama'] ?? 'proyek tidak ditemukan';
-    $hasil = ['utama' => '', 'lain' => [], 'konflik' => count($info['pinjam']) + count($info['reservasi']) > 1];
+    $unit = cari_perlengkapan($unit_id);
+    if ($unit && $unit['kondisi'] === 'Hilang') {
+        $ins = insiden_hilang_unit($unit_id);
+        $p = $ins && $ins['proyek_id'] ? cari_proyek($ins['proyek_id']) : null;
+        $hasil = ['utama' => '', 'lain' => [], 'konflik' => false, 'hilang' => $ins];
+        if ($ins) {
+            $hasil['utama'] = 'Hilang saat ' . ($p['nama'] ?? 'proyek tidak ditemukan') . ' · ' . teks_status_kehilangan($ins)
+                . ($ins['status'] !== 'Selesai' ? ' · masih menjadi tanggungan proyek' : '');
+        }
+        foreach ($info['reservasi'] as $a) {
+            $hasil['lain'][] = 'Masih dialokasikan untuk ' . $nama($a) . ' · ' . rentang_tgl($a['tgl_mulai'], $a['tgl_selesai']) . ' — unit hilang, ganti atau batalkan alokasinya';
+        }
+        return $hasil;
+    }
+    $hasil = ['utama' => '', 'lain' => [], 'konflik' => count($info['pinjam']) + count($info['reservasi']) > 1, 'hilang' => null];
     if ($info['pinjam']) {
         $p = $info['pinjam'][0];
         $hasil['utama'] = 'Masih di ' . $nama($p) . ' · jadwal selesai ' . tgl($p['tgl_selesai'], 'singkat');
@@ -487,7 +543,16 @@ function ringkasan_pemakaian(): array
     return $hasil;
 }
 
-function validasi_unit(array $data): array
+// Pesan bila kondisi Hilang dipasang/dilepas lewat form unit (ditolak validasi_unit() dan ubah_unit()).
+function pesan_kondisi_hilang(bool $sudah_hilang): string
+{
+    return $sudah_hilang
+        ? 'Unit ini tercatat hilang. Kondisinya hanya berubah lewat "Barang ditemukan" di laporan kehilangannya (tab Insiden), setelah barang diterima dan diperiksa.'
+        : 'Kondisi Hilang hanya dicatat lewat "Catat kehilangan" di Serah Terima untuk unit yang sedang keluar ke proyek.';
+}
+
+// $lama = unit tersimpan (null untuk unit baru). Kondisi Hilang hanya boleh tetap Hilang (unit yang memang hilang).
+function validasi_unit(array $data, ?array $lama = null): array
 {
     // Batas panjang mengikuti kolom di database/001_schema.sql (nama 60, merek 30, catatan 120).
     $galat = [];
@@ -504,8 +569,11 @@ function validasi_unit(array $data): array
     } elseif (mb_strlen($data['merek']) > 30) {
         $galat['merek'] = 'Merek maksimal 30 karakter.';
     }
-    if (!in_array($data['kondisi'], daftar_kondisi(), true)) {
+    $sudah_hilang = ($lama['kondisi'] ?? '') === 'Hilang';
+    if (!in_array($data['kondisi'], daftar_kondisi_unit(), true)) {
         $galat['kondisi'] = 'Pilih kondisi.';
+    } elseif (($data['kondisi'] === 'Hilang') !== $sudah_hilang) {
+        $galat['kondisi'] = pesan_kondisi_hilang($sudah_hilang);
     }
     if (!in_array($data['status_aktif'], ['Aktif', 'Nonaktif'], true)) {
         $galat['status_aktif'] = 'Pilih status unit.';

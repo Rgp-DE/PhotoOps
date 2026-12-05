@@ -3,6 +3,9 @@ defined('ROOT') || exit;
 
 $opsi_unit = [];
 foreach (semua_perlengkapan() as $u) {
+    if ($u['kondisi'] === 'Hilang') {
+        continue; // FIX-06: unit hilang tidak bisa diperiksa; kerusakan dilaporkan setelah barangnya ditemukan.
+    }
     $opsi_unit[$u['id']] = label_unit($u) . ' · ' . $u['kondisi'];
 }
 $opsi_proyek_insiden = [];
@@ -59,3 +62,85 @@ foreach (urutkan_proyek(array_values(semua_proyek())) as $p) {
 <p class="petunjuk">Wajib dipilih. Menyelesaikan insiden hanya menutup laporannya; pilih kondisi fisik unit saat ini. Hanya unit berkondisi Baik yang bisa dialokasikan. Bila unit masih punya insiden lain yang terbuka, kondisinya tidak diubah (tidak bisa menjadi Baik).</p>
 </div>
 <?= dialog_tutup('Tandai selesai') ?>
+<?php
+// FIX-06 tindak lanjut laporan kehilangan. Bila formulir dibuka kembali karena galat, teks informasinya disusun lagi dari id
+// laporan yang dikirim (teks dari tombol tidak ikut tersimpan).
+$teks_ins_lama = static function (string $modal): array {
+    lingkup_form($modal);
+    $id = lama('id');
+    lingkup_form('');
+    $ins = $id !== '' ? (semua_insiden()[(int) $id] ?? null) : null;
+    return $ins && $ins['jenis'] === 'Hilang' ? teks_dialog_kehilangan($ins) : ['_unit' => '', '_proyek' => '', '_laporan' => '', '_status' => ''];
+};
+?>
+<?php if (boleh('kehilangan.selesaikan')): ?>
+<?php $t_sel = $teks_ins_lama('dialog-selesaikan-kehilangan'); ?>
+<?= dialog_buka('dialog-selesaikan-kehilangan', 'Selesaikan kehilangan', 'Barang tidak ditemukan · keputusan administratif Super Admin') ?>
+<input type="hidden" name="aksi" value="selesaikan_kehilangan">
+<input type="hidden" name="id" value="<?= e(lama('id')) ?>">
+<dl class="info-ringkas">
+<div><dt>Unit</dt><dd data-isi-teks="_unit"><?= e($t_sel['_unit']) ?></dd></div>
+<div><dt>Proyek</dt><dd data-isi-teks="_proyek"><?= e($t_sel['_proyek']) ?></dd></div>
+<div><dt>Laporan</dt><dd data-isi-teks="_laporan"><?= e($t_sel['_laporan']) ?></dd></div>
+</dl>
+<div class="bidang">
+<label for="selesaikan-kehilangan-catatan">Dasar keputusan</label>
+<textarea id="selesaikan-kehilangan-catatan" name="catatan" maxlength="300" required aria-required="true" placeholder="Upaya pencarian yang sudah dilakukan dan tindak lanjutnya (mis. penggantian oleh penanggung jawab)"<?= attr_galat('catatan') ?>><?= e(lama('catatan')) ?></textarea>
+<?= pesan_galat('catatan') ?>
+<p class="petunjuk">Tidak ada transaksi pengembalian yang dibuat. Unit tetap berkondisi Hilang dan tidak dapat dialokasikan; tanggungan unit ini di proyek dianggap selesai. Bila kelak ditemukan, catat lewat "Barang ditemukan".</p>
+</div>
+<ul class="ceklist">
+<li>
+<label class="ceklist-item">
+<input type="checkbox" name="konfirmasi" value="1">
+<span class="ceklist-kotak" aria-hidden="true"><?= ikon('check', 14) ?></span>
+<span class="daftar-utama"><span class="daftar-judul">Barang tidak ditemukan dan kasus kehilangan ini diselesaikan. Lanjutkan?</span><span class="daftar-sub">Nama Anda dan waktu penyelesaian dicatat pada laporan.</span></span>
+</label>
+</li>
+</ul>
+<?= pesan_galat('konfirmasi') ?>
+<?= dialog_tutup('Selesaikan kehilangan', 'btn btn-bahaya') ?>
+<?php endif; ?>
+<?php if (boleh('kehilangan.pulihkan')): ?>
+<?php $t_pul = $teks_ins_lama('dialog-pulihkan-kehilangan'); ?>
+<?= dialog_buka('dialog-pulihkan-kehilangan', 'Barang ditemukan', 'Catat barang yang dilaporkan hilang sudah diterima kembali dan diperiksa') ?>
+<input type="hidden" name="aksi" value="pulihkan_kehilangan">
+<input type="hidden" name="id" value="<?= e(lama('id')) ?>">
+<dl class="info-ringkas">
+<div><dt>Unit</dt><dd data-isi-teks="_unit"><?= e($t_pul['_unit']) ?></dd></div>
+<div><dt>Proyek</dt><dd data-isi-teks="_proyek"><?= e($t_pul['_proyek']) ?></dd></div>
+<div><dt>Laporan</dt><dd data-isi-teks="_laporan"><?= e($t_pul['_laporan']) ?></dd></div>
+<div><dt>Status</dt><dd data-isi-teks="_status"><?= e($t_pul['_status']) ?></dd></div>
+</dl>
+<div class="baris-bidang">
+<div class="bidang">
+<label for="pulihkan-kondisi">Kondisi hasil pemeriksaan</label>
+<select id="pulihkan-kondisi" name="kondisi" required aria-required="true"<?= attr_galat('kondisi') ?>>
+<?= opsi(['Baik' => 'Baik — layak pakai', 'Maintenance' => 'Maintenance — perlu servis', 'Rusak' => 'Rusak — tidak layak pakai'], lama('kondisi'), 'Pilih kondisi') ?>
+</select>
+<?= pesan_galat('kondisi') ?>
+</div>
+<div class="bidang">
+<label for="pulihkan-waktu">Waktu diterima kembali</label>
+<input id="pulihkan-waktu" name="waktu" type="datetime-local" value="<?= e(lama('waktu', waktu_input(sekarang()))) ?>"<?= attr_galat('waktu') ?>>
+<?= pesan_galat('waktu') ?>
+</div>
+</div>
+<div class="bidang">
+<label for="pulihkan-catatan">Catatan <span class="redup">(wajib jika Maintenance/Rusak)</span></label>
+<textarea id="pulihkan-catatan" name="catatan" maxlength="300" placeholder="Di mana barang ditemukan dan hasil pemeriksaannya"<?= attr_galat('catatan') ?>><?= e(lama('catatan')) ?></textarea>
+<?= pesan_galat('catatan') ?>
+<p class="petunjuk">Dicatat sebagai transaksi pengembalian untuk barang keluar asal. Kondisi Maintenance/Rusak otomatis menjadi insiden baru. Status proyek tidak berubah. Petugas penerima: <?= e(nama_pengguna($_SESSION['user_id'] ?? null)) ?>.</p>
+</div>
+<ul class="ceklist">
+<li>
+<label class="ceklist-item">
+<input type="checkbox" name="konfirmasi" value="1">
+<span class="ceklist-kotak" aria-hidden="true"><?= ikon('check', 14) ?></span>
+<span class="daftar-utama"><span class="daftar-judul">Barang sudah diterima kembali secara fisik dan kondisinya sudah diperiksa.</span></span>
+</label>
+</li>
+</ul>
+<?= pesan_galat('konfirmasi') ?>
+<?= dialog_tutup('Catat barang ditemukan') ?>
+<?php endif; ?>

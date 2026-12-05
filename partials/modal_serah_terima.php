@@ -91,6 +91,9 @@ if ($a['sumber'] === 'Studio') {
 <ul class="ceklist">
 <?php foreach ($kelompok_serah['unit'] as $baris): ?>
 <?php
+if (!empty($baris['hilang'])) {
+    continue; // FIX-06: unit yang dilaporkan hilang dicatat lewat "Barang ditemukan", bukan pengembalian biasa.
+}
 $a = $baris['alokasi'];
 $aid = (int) $a['id'];
 $tercentang = $pilih_lama ? in_array((string) $aid, $pilih_lama, true) : true;

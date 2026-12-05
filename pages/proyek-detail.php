@@ -765,7 +765,7 @@ if ($bisa_ubah && $id_dikembalikan) {
 <div><dt>Kesiapan</dt><dd><?= $sy['memenuhi'] ?> dari <?= $sy['alokasi'] ?> alokasi memenuhi syarat · belum memenuhi syarat: <?= $sy['kebutuhan_bermasalah'] ?> kebutuhan, <?= $sy['alokasi_bermasalah'] ?> alokasi</dd></div>
 <div><dt>Konfirmasi</dt><dd><?= $np['dikonfirmasi_pada'] ? 'Dikonfirmasi selesai oleh ' . e(nama_pengguna($np['dikonfirmasi_oleh'])) . ' · ' . e(tgl($np['dikonfirmasi_pada'], 'singkat_jam')) : ($bisa_ubah ? 'Belum dikonfirmasi' : 'Tidak dikonfirmasi · proyek ' . e($proyek['status'])) ?></dd></div>
 </dl>
-<?php $catatan_p = array_filter([$persiapan['menunggu'] > 0 ? $persiapan['menunggu'] . ' alokasi masih Direncanakan' : '', $persiapan['menunggu_vendor'] > 0 ? $persiapan['menunggu_vendor'] . ' rental menunggu serah terima dari vendor' : '', $persiapan['kurang'] > 0 ? $persiapan['kurang'] . ' unit kebutuhan belum dialokasikan' : '']); ?>
+<?php $catatan_p = array_filter([$persiapan['menunggu'] > 0 ? $persiapan['menunggu'] . ' alokasi masih Direncanakan' : '', $persiapan['menunggu_vendor'] > 0 ? $persiapan['menunggu_vendor'] . ' rental menunggu serah terima dari vendor' : '', $persiapan['kurang'] > 0 ? $persiapan['kurang'] . ' unit kebutuhan belum dialokasikan' : '', $persiapan['unit_hilang'] > 0 ? $persiapan['unit_hilang'] . ' alokasi memakai unit yang tercatat hilang (ganti atau batalkan alokasinya)' : '']); ?>
 <?php if ($catatan_p): ?>
 <p class="kecil teks-kuning"><?= e(implode(' · ', $catatan_p)) ?></p>
 <?php endif; ?>
@@ -782,7 +782,7 @@ if ($bisa_ubah && $id_dikembalikan) {
 <span class="ceklist-kotak" aria-hidden="true"><?= ikon('check', 14) ?></span>
 <span class="daftar-utama">
 <span class="daftar-judul"><?= e(nama_barang_alokasi($a)) ?><?= jumlah_alokasi($a) > 1 ? ' × ' . jumlah_alokasi($a) : '' ?></span>
-<span class="daftar-sub"><?= e(keterangan_sumber($a)) ?> · untuk <?= e($k['nama'] ?? '—') ?><?= $menunggu ? ' · <span class="teks-kuning">' . e(label_status_alokasi($a)) . ', belum bisa diperiksa' . (in_array((int) $a['id'], $persiapan['centang_tertahan'], true) ? ' (centang lama tersimpan, belum berlaku)' : '') . '</span>' : '' ?><?= $a['sumber'] === 'Rental' && !empty($a['dikembalikan_vendor_pada']) ? ' · <span class="teks-kuning">sudah dikembalikan ke vendor' . ($bisa_ubah ? ', tidak bisa dipakai untuk persiapan proyek ini' : '') . '</span>' : '' ?></span>
+<span class="daftar-sub"><?= e(keterangan_sumber($a)) ?> · untuk <?= e($k['nama'] ?? '—') ?><?= $menunggu && alokasi_unit_hilang($a) ? ' · <span class="teks-merah" data-alokasi-unit-hilang>Unit tercatat hilang, tidak bisa diperiksa atau dikeluarkan · ganti atau batalkan alokasinya</span>' : '' ?><?= $menunggu && !alokasi_unit_hilang($a) ? ' · <span class="teks-kuning">' . e(label_status_alokasi($a)) . ', belum bisa diperiksa' . (in_array((int) $a['id'], $persiapan['centang_tertahan'], true) ? ' (centang lama tersimpan, belum berlaku)' : '') . '</span>' : '' ?><?= $a['sumber'] === 'Rental' && !empty($a['dikembalikan_vendor_pada']) ? ' · <span class="teks-kuning">sudah dikembalikan ke vendor' . ($bisa_ubah ? ', tidak bisa dipakai untuk persiapan proyek ini' : '') . '</span>' : '' ?></span>
 </span>
 <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= e($a['sumber']) ?></span>
 </label>
@@ -809,20 +809,33 @@ $gerbang_p = gerbang_keluar($proyek);
 $jml_keluar_p = 0;
 $unit_keluar_p = 0;
 $unit_sisa_p = 0;
+// FIX-06D: saldo fisik (keluar, kembali fisik, belum kembali) dipisah dari kehilangan (ditangani / diselesaikan tanpa barang).
+$unit_kembali_p = 0;
+$hilang_tangani_p = 0;
+$hilang_selesai_p = 0;
 foreach ($barang_p as $bp) {
     $sp = serah_alokasi($bp['id']);
     if (isset($sp['keluar'])) {
         $jml_keluar_p++;
         $unit_keluar_p += $sp['jumlah_keluar'] ?? jumlah_alokasi($bp);
-        $unit_sisa_p += $sp['sisa'] ?? 0;
+        $unit_kembali_p += $sp['jumlah_kembali'] ?? 0;
+        $sisa_sp = $sp['sisa'] ?? 0;
+        $hilang_sp = $sisa_sp > 0 ? (!empty($sp['hilang']) ? 'tangani' : (!empty($sp['hilang_selesai']) ? 'selesai' : '')) : '';
+        $hilang_tangani_p += $hilang_sp === 'tangani' ? 1 : 0;
+        $hilang_selesai_p += $hilang_sp === 'selesai' ? 1 : 0;
+        $unit_sisa_p += $hilang_sp === '' ? $sisa_sp : max(0, $sisa_sp - 1);
     }
 }
+$lihat_insiden = boleh('perlengkapan.lihat');
 ?>
 <section class="kartu">
 <div class="kartu-kepala">
 <div>
 <h2>Barang di proyek ini</h2>
 <p data-ringkas-keluar><?= $jml_keluar_p ?> dari <?= count($barang_p) ?> alokasi sudah tercatat keluar (<?= $unit_keluar_p ?> unit) · <?= $unit_sisa_p ?> unit masih di proyek. Barang keluar dicatat di Serah Terima setelah persiapan dikonfirmasi; pengembalian dari proyek dicatat per jumlah dan kondisi.</p>
+<?php if ($jml_keluar_p): ?>
+<p class="kecil" data-saldo-proyek>Keluar <strong><?= $unit_keluar_p ?></strong> · kembali fisik <strong><?= $unit_kembali_p ?></strong> · belum kembali <strong><?= $unit_sisa_p ?></strong> · hilang ditangani <strong class="<?= $hilang_tangani_p ? 'teks-merah' : '' ?>"><?= $hilang_tangani_p ?></strong> · hilang diselesaikan <strong><?= $hilang_selesai_p ?></strong> unit</p>
+<?php endif; ?>
 </div>
 <?php if (boleh('serah_terima.kelola')): ?>
 <a href="<?= e(url('pages/serah-terima.php')) ?>" class="btn btn-sekunder btn-kecil"><?= ikon('arrow-left-right', 16) ?><span>Buka serah terima</span></a>
@@ -847,8 +860,13 @@ foreach ($barang_p as $bp) {
 <td data-label="Jadwal selesai"><?= e(tgl($a['tgl_selesai'])) ?></td>
 <td data-label="Kembali dari proyek"><?php if (!empty($serah['jumlah_kembali'])): ?><?= (int) $serah['jumlah_kembali'] ?> dari <?= (int) $serah['jumlah_keluar'] ?> unit · sisa <?= (int) $serah['sisa'] ?><div class="kecil redup"><?= e(teks_kondisi($serah['kondisi_rincian'] ?? []) . ' · terakhir ' . tgl($serah['kembali_terakhir'], 'singkat_jam')) ?></div><?php elseif (isset($serah['keluar'])): ?>0 dari <?= (int) $serah['jumlah_keluar'] ?> unit · sisa <?= (int) $serah['sisa'] ?><?php else: ?><span class="redup">—</span><?php endif; ?></td>
 <td data-label="Status">
-<?php if (isset($serah['kembali'])): ?>
+<?php $ins_tampil = !empty($serah['hilang']) ? $serah['hilang'] : (!empty($serah['hilang_selesai']) && ($serah['sisa'] ?? 0) > 0 ? $serah['hilang_selesai'] : null); ?>
+<?php if ($ins_tampil): ?>
+<?= badge('Hilang') ?>
+<div class="kecil teks-merah"><?php if ($lihat_insiden): ?><a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $ins_tampil['id'])) ?>"><?= e(teks_status_kehilangan($ins_tampil)) ?></a><?php else: ?><?= e(teks_status_kehilangan($ins_tampil)) ?><?php endif; ?></div>
+<?php elseif (isset($serah['kembali'])): ?>
 <?= badge('Sudah Kembali') ?>
+<?php if (!empty($serah['laporan_hilang'])): ?><div class="kecil redup">Ditemukan setelah dilaporkan hilang (<?= e(implode(', ', array_column($serah['laporan_hilang'], 'kode'))) ?>)</div><?php endif; ?>
 <?php elseif (($serah['status_kembali'] ?? '') === 'Kembali Sebagian'): ?>
 <?= badge('Kembali Sebagian') ?>
 <?php elseif (isset($serah['keluar'])): ?>
