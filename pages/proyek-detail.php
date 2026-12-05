@@ -264,7 +264,7 @@ if (is_post()) {
             simpan_form($modal, $data, $galat);
             muat_ulang();
         }
-        // Disimpan di PostgreSQL. Sisa kebutuhan, kelayakan unit, bentrok jadwal, dan keanggotaan pemilik dicek ulang
+        // Disimpan di PostgreSQL. Sisa kebutuhan, kelayakan unit, reservasi eksklusif (FIX-05), bentrok jadwal, dan keanggotaan pemilik dicek ulang
         // di dalam transaksi setelah proyek, kebutuhan, dan unit dikunci (aman bila dua browser mengirim bersamaan).
         $hasil = tambah_alokasi($pid, $k['id'], [
             'sumber' => $data['sumber'],
@@ -284,6 +284,8 @@ if (is_post()) {
             'unit_tidak_layak' => ['perlengkapan_id', $kode_unit . ': ' . ($hasil['alasan'] ?? '') . '.'],
             'kategori_beda' => ['perlengkapan_id', $kode_unit . ' berkategori lain dari kebutuhan ini. Pilih unit dengan kategori yang sama.'],
             'sudah_di_proyek' => ['perlengkapan_id', $kode_unit . ': Sudah dipakai di proyek ini.'],
+            'dipinjam' => ['perlengkapan_id', $kode_unit . ': Sedang dipinjam di ' . ($hasil['nama'] ?? 'proyek lain') . '. Pilih unit lain, atau penuhi dengan Rental/Milik Kru.'],
+            'dialokasikan' => ['perlengkapan_id', $kode_unit . ': Sudah dialokasikan untuk ' . ($hasil['nama'] ?? 'proyek lain') . '. Pilih unit lain, atau penuhi dengan Rental/Milik Kru.'],
             'bentrok' => ['perlengkapan_id', $kode_unit . ': Bentrok dengan ' . (cari_proyek($hasil['proyek_id'] ?? 0)['kode'] ?? '?') . ' (' . rentang_tgl($hasil['tgl_mulai'] ?? HARI_INI, $hasil['tgl_selesai'] ?? HARI_INI) . ').'],
             'pemilik_bukan_anggota' => ['pemilik_id', 'Pilih pemilik dari anggota tim proyek.'],
         ];

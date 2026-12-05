@@ -442,10 +442,14 @@ $dialog = function (string $nama) use ($h): array {
 };
 $d_kamera = $dialog('Kamera');
 $d_stand = $dialog('Aksesori');
-cek('B05 unit baru CAM-006 (PostgreSQL) muncul dan bisa dipilih di alokasi kebutuhan Kamera',
-    (bool) preg_match('/<option value="' . $id_baru . '">\s*CAM-006 · Sony A7 IV Body — Tersedia/u', $d_kamera['html']), 'dialog #' . $d_kamera['id']);
-cek('B06 unit Rusak STD-001 tampil tetapi terkunci (disabled) di alokasi kebutuhan Aksesori',
-    (bool) preg_match('/<option value="14" disabled>\s*STD-001 · Light Stand 2\.8m — Kondisi Rusak/u', $d_stand['html']), 'dialog #' . $d_stand['id']);
+// FIX-05: dropdown unit hanya berisi unit yang bisa dialokasikan, berlabel "KODE · Nama" tanpa akhiran status. Unit yang
+// tidak memenuhi syarat (Rusak, Maintenance, Nonaktif, dialokasikan, dipinjam) tidak ditampilkan sama sekali — dulu tampil
+// dengan akhiran status dan atribut disabled.
+$pilihan_unit = fn (array $d) => preg_match('/id="dialog-alokasi-' . $d['id'] . '-unit".*?<\/select>/s', $d['html'], $m) ? $m[0] : '';
+cek('B05 unit baru CAM-006 (PostgreSQL) muncul dan bisa dipilih di alokasi kebutuhan Kamera (label tanpa akhiran status)',
+    (bool) preg_match('/<option value="' . $id_baru . '">CAM-006 · Sony A7 IV Body<\/option>/u', $pilihan_unit($d_kamera)), 'dialog #' . $d_kamera['id']);
+cek('B06 (FIX-05) unit Rusak STD-001 TIDAK ditampilkan di alokasi kebutuhan Aksesori dan tidak ada opsi unit yang disabled',
+    $pilihan_unit($d_stand) !== '' && !str_contains($pilihan_unit($d_stand), 'STD-001') && !str_contains($pilihan_unit($d_stand), 'disabled'), 'dialog #' . $d_stand['id']);
 cek('B07 unit Rental/Milik Kru tidak masuk tabel perlengkapan',
     (int) satu("SELECT COUNT(*) FROM perlengkapan WHERE nama IN ('Sony FX3', 'Tripod Manfrotto', 'Gimbal DJI RS3', 'SD Card 128GB ×2')") === 0);
 

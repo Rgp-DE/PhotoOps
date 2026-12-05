@@ -352,6 +352,7 @@ $unit = semua("SELECT u.id, u.kode_unit, u.kategori_id, u.kondisi FROM perlengka
                WHERE u.status_aktif = 'Aktif' AND u.kondisi = 'Baik'
                  AND NOT EXISTS (SELECT 1 FROM alokasi_barang a JOIN v_saldo_alokasi v ON v.alokasi_id = a.id WHERE a.perlengkapan_id = u.id AND v.sisa > 0)
                  AND NOT EXISTS (SELECT 1 FROM alokasi_barang a WHERE a.perlengkapan_id = u.id AND a.status <> 'Dibatalkan' AND a.tgl_selesai >= '2027-07-01')
+                 AND " . SYARAT_UNIT_BEBAS_UJI . "
                  AND NOT EXISTS (SELECT 1 FROM laporan_insiden i WHERE i.perlengkapan_id = u.id AND i.status <> 'Selesai')
                ORDER BY u.id LIMIT 5");
 if (count($unit) < 5) {
@@ -446,10 +447,11 @@ echo "\n== I15 Rollback pengembalian bila insiden gagal\n";
 // Penghalang: ambil satu nomor dari sequence, lalu isi kode nomor BERIKUTNYA. Insiden otomatis pada pengembalian berikut
 // akan bentrok UNIQUE(kode) tepat di INSERT laporan_insiden -> seluruh pengembalian harus di-ROLLBACK.
 $p2 = buat_proyek_uji('UJI4C Dua', '2027-07-20');
-$U6 = semua("SELECT id, kategori_id FROM perlengkapan WHERE status_aktif = 'Aktif' AND kondisi = 'Baik' AND id NOT IN (" . implode(',', array_column($unit, 'id')) . ")
-             AND NOT EXISTS (SELECT 1 FROM alokasi_barang a JOIN v_saldo_alokasi v ON v.alokasi_id = a.id WHERE a.perlengkapan_id = perlengkapan.id AND v.sisa > 0)
-             AND NOT EXISTS (SELECT 1 FROM alokasi_barang a WHERE a.perlengkapan_id = perlengkapan.id AND a.status <> 'Dibatalkan' AND a.tgl_selesai >= '2027-07-01')
-             ORDER BY id LIMIT 1")[0];
+// FIX-05: unit harus benar-benar bebas (tidak dipinjam dan tidak terikat reservasi aktif mana pun), bukan sekadar
+// tanggalnya tidak beririsan — reservasi eksklusif menolak unit yang masih dialokasikan proyek lain.
+$U6 = semua("SELECT u.id, u.kategori_id FROM perlengkapan u WHERE u.status_aktif = 'Aktif' AND u.kondisi = 'Baik' AND u.id NOT IN (" . implode(',', array_column($unit, 'id')) . ")
+             AND " . SYARAT_UNIT_BEBAS_UJI . "
+             ORDER BY u.id LIMIT 1")[0];
 $kondisi_asal[(int) $U6['id']] = 'Baik';
 $a6 = alokasi_uji($p2, 'UJI4C Unit Enam', (int) $U6['kategori_id'], ['sumber' => 'Studio', 'perlengkapan_id' => (string) $U6['id']]);
 minta('admin', SA, $D, ['id' => (string) $p2], ['aksi' => 'simpan_persiapan', 'diperiksa' => [(string) $a6]]);

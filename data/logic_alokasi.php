@@ -8,7 +8,9 @@ defined('ROOT') || exit;
 //   - Checklist persiapan ada di kolom alokasi_barang.diperiksa (Sprint 4B); serah terima (Sprint 4A) merujuk id alokasi ini.
 //   - Penguncian: setiap perubahan mengunci baris proyek (FOR UPDATE) lebih dulu, sehingga perubahan kebutuhan/alokasi/tim/jadwal
 //     pada proyek yang sama berjalan bergantian. Alokasi Studio juga mengunci baris unit (perlengkapan) sehingga dua proyek
-//     tidak bisa memesan unit yang sama pada jadwal yang bertabrakan, walaupun dikirim bersamaan (termasuk saat jadwal digeser).
+//     tidak bisa memesan unit yang sama, walaupun dikirim bersamaan (termasuk saat jadwal digeser atau proyek dibuka kembali).
+//   - FIX-05 reservasi eksklusif: satu unit Studio hanya boleh terikat pada satu alokasi yang belum selesai (ikatan_unit_db),
+//     tanpa melihat tanggal. Reservasi adalah data alokasi, bukan kunci database yang ditahan selama proyek berjalan.
 // ---------------------------------------------------------------------------------------------
 
 const KOLOM_ALOKASI = "a.id, k.proyek_id, a.kebutuhan_id, a.sumber, a.perlengkapan_id, a.nama_barang, a.vendor, a.pemilik_id, a.jumlah,
@@ -67,6 +69,7 @@ function semua_alokasi(bool $muat_ulang = false): array
     static $daftar = null;
     if ($daftar === null || $muat_ulang) {
         $daftar = [];
+        versi_data_unit(true);
         foreach (sql_semua('SELECT ' . KOLOM_ALOKASI . DARI_ALOKASI . ' ORDER BY a.id') as $baris) {
             $baris = alokasi_dari_baris($baris);
             $daftar[$baris['id']] = $baris;
@@ -317,6 +320,33 @@ function bentrok_unit_db(int $unit_id, int $proyek_id, string $mulai, string $se
     return $baris;
 }
 
+// FIX-05 reservasi eksklusif: alokasi lain yang masih mengikat unit ini, atau null. Mengikat = sedang dipinjam (saldo
+// v_saldo_alokasi > 0, proyek apa pun) ATAU reservasi aktif (alokasi selain Dibatalkan yang belum pernah keluar, milik proyek
+// aktif), TANPA melihat tanggal. Sama dengan indeks_status_unit() (Dipinjam/Dialokasikan) yang dipakai dropdown dan inventaris.
+// $termasuk_proyek_sama = false: hanya ikatan proyek lain (dipakai saat proyek dibuka kembali).
+// Dipanggil di dalam transaksi SESUDAH baris unit dikunci FOR UPDATE. Semua jalur yang menambah ikatan unit (alokasi baru,
+// membuka kembali proyek, barang keluar) mengunci baris unit lebih dulu, jadi hasilnya tidak bisa didahului request lain.
+// Hasil: ['id', 'proyek_id', 'kode', 'nama', 'jenis' => pinjam | reservasi, 'tgl_mulai', 'tgl_selesai', 'proyek_sama'] atau null.
+function ikatan_unit_db(int $unit_id, int $proyek_id, bool $termasuk_proyek_sama = true): ?array
+{
+    $baris = sql_satu("SELECT a.id, k.proyek_id, p.kode, p.nama, CASE WHEN v.sisa > 0 THEN 'pinjam' ELSE 'reservasi' END AS jenis,
+                              TO_CHAR(a.tgl_mulai, 'YYYY-MM-DD') AS tgl_mulai, TO_CHAR(a.tgl_selesai, 'YYYY-MM-DD') AS tgl_selesai
+                       FROM alokasi_barang a JOIN kebutuhan_proyek k ON k.id = a.kebutuhan_id JOIN proyek p ON p.id = k.proyek_id
+                       LEFT JOIN v_saldo_alokasi v ON v.alokasi_id = a.id
+                       WHERE a.perlengkapan_id = :unit AND a.sumber = 'Studio'
+                         AND (v.sisa > 0 OR (v.alokasi_id IS NULL AND a.status <> 'Dibatalkan' AND p.status NOT IN ('Selesai', 'Dibatalkan')))
+                         AND (CAST(:semua AS boolean) OR k.proyek_id <> :proyek_a)
+                       ORDER BY CASE WHEN k.proyek_id = :proyek_b THEN 0 ELSE 1 END, CASE WHEN v.sisa > 0 THEN 0 ELSE 1 END, a.id
+                       LIMIT 1", ['unit' => $unit_id, 'semua' => $termasuk_proyek_sama ? 'true' : 'false', 'proyek_a' => $proyek_id, 'proyek_b' => $proyek_id]);
+    if (!$baris) {
+        return null;
+    }
+    $baris['id'] = (int) $baris['id'];
+    $baris['proyek_id'] = (int) $baris['proyek_id'];
+    $baris['proyek_sama'] = $baris['proyek_id'] === $proyek_id;
+    return $baris;
+}
+
 // Jadwal atau status proyek diubah: rentang reservasi alokasi aktif (rentang_alokasi) ikut digeser, dan unit Studio-nya dicek
 // bentrok bila proyek (tetap/kembali) aktif. Dipanggil di dalam transaksi ubah_proyek() SESUDAH baris proyek dikunci dan SEBELUM
 // proyek di-UPDATE. Urutan kunci sama dengan tambah_alokasi(): proyek -> alokasi -> unit (urut id), jadi perubahan jadwal dan
@@ -359,7 +389,11 @@ function sinkron_jadwal_alokasi(int $proyek_id, array $lama, array $baru): array
     }
     $bentrok = [];
     foreach ($unit as $unit_id => $kode_unit) {
-        $b = bentrok_unit_db($unit_id, $proyek_id, $mulai, $selesai, false);
+        // FIX-05: proyek yang dibuka kembali tidak boleh menghidupkan reservasi untuk unit yang selama proyek ini ditutup
+        // sudah dipinjam atau dialokasikan proyek lain (mencegah konflik reservasi baru). Penggeseran jadwal proyek yang
+        // tetap aktif tidak menambah ikatan baru, jadi tetap memakai pemeriksaan bentrok jadwal lama (data lama tidak terkunci).
+        $b = $dibuka ? ikatan_unit_db($unit_id, $proyek_id, false) : null;
+        $b ??= bentrok_unit_db($unit_id, $proyek_id, $mulai, $selesai, false);
         if ($b) {
             $bentrok[] = ['kode_unit' => $kode_unit] + $b;
         }
@@ -418,6 +452,12 @@ function tambah_alokasi(int $proyek_id, int $kebutuhan_id, array $isi): array
             }
             if ((int) $unit['kategori_id'] !== (int) $k['kategori_id']) {
                 return ['status' => 'kategori_beda', 'kode_unit' => $unit['kode_unit']];
+            }
+            // FIX-05 reservasi eksklusif: dicek SESUDAH unit dikunci dan di transaksi yang sama dengan INSERT di bawah.
+            $ikat = ikatan_unit_db((int) $unit['id'], $proyek_id);
+            if ($ikat) {
+                return ['status' => $ikat['proyek_sama'] ? 'sudah_di_proyek' : ($ikat['jenis'] === 'pinjam' ? 'dipinjam' : 'dialokasikan'),
+                    'kode_unit' => $unit['kode_unit']] + $ikat;
             }
             $bentrok = bentrok_unit_db((int) $unit['id'], $proyek_id, $mulai, $selesai);
             if ($bentrok) {

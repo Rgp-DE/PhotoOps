@@ -373,6 +373,7 @@ $unit = semua("SELECT u.id, u.kode_unit, u.kategori_id, u.kondisi FROM perlengka
                WHERE u.status_aktif = 'Aktif' AND u.kondisi = 'Baik'
                  AND NOT EXISTS (SELECT 1 FROM alokasi_barang a JOIN v_saldo_alokasi v ON v.alokasi_id = a.id WHERE a.perlengkapan_id = u.id AND v.sisa > 0)
                  AND NOT EXISTS (SELECT 1 FROM alokasi_barang a WHERE a.perlengkapan_id = u.id AND a.status <> 'Dibatalkan' AND a.tgl_selesai >= '2027-05-01')
+                 AND " . SYARAT_UNIT_BEBAS_UJI . "
                ORDER BY u.id LIMIT 2");
 if (count($unit) < 2) {
     echo "[BERHENTI] Database uji tidak punya 2 unit Studio aktif berkondisi Baik yang bebas.\n";

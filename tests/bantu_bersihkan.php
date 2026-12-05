@@ -13,6 +13,47 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+// FIX-05 reservasi eksklusif: syarat SQL (alias unit "u") untuk unit yang tidak sedang dipinjam dan tidak terikat
+// reservasi aktif, sama dengan ikatan_unit_db() di aplikasi. Data contoh memesan sebagian besar unit, jadi data uji
+// harus memilih unit yang benar-benar bebas, bukan sekadar yang jadwalnya tidak beririsan.
+const SYARAT_UNIT_BEBAS_UJI = "NOT EXISTS (SELECT 1 FROM alokasi_barang a JOIN kebutuhan_proyek k ON k.id = a.kebutuhan_id
+        JOIN proyek p ON p.id = k.proyek_id LEFT JOIN v_saldo_alokasi v ON v.alokasi_id = a.id
+        WHERE a.perlengkapan_id = u.id AND (v.sisa > 0 OR (v.alokasi_id IS NULL AND a.status <> 'Dibatalkan' AND p.status NOT IN ('Selesai', 'Dibatalkan'))))";
+
+// $n unit bebas (aktif, Baik, tanpa ikatan, tanpa insiden terbuka) di kategori $kategori_id. Bila kurang, unit uji baru
+// ditambahkan dengan nama/merek model pertama kategori itu dan nomor kode dari kategori_perlengkapan (sama dengan tambah_unit()).
+// Unit tidak bisa dihapus aplikasi, jadi unit tambahan tetap ada di database _test sampai --reset berikutnya.
+// Hasil: [['id' => .., 'kode_unit' => ..], ...] urut id.
+function unit_bebas_uji(int $kategori_id, int $n): array
+{
+    $pilih = fn () => semua("SELECT u.id, u.kode_unit FROM perlengkapan u WHERE u.kategori_id = :k AND u.status_aktif = 'Aktif' AND u.kondisi = 'Baik'
+        AND " . SYARAT_UNIT_BEBAS_UJI . " AND NOT EXISTS (SELECT 1 FROM laporan_insiden i WHERE i.perlengkapan_id = u.id AND i.status <> 'Selesai')
+        ORDER BY u.id LIMIT " . $n, ['k' => $kategori_id]);
+    $unit = $pilih();
+    $contoh = satu('SELECT nama || \'|\' || merek FROM perlengkapan WHERE kategori_id = :k ORDER BY id LIMIT 1', ['k' => $kategori_id]);
+    [$nama, $merek] = explode('|', (string) $contoh) + [1 => 'Uji'];
+    for ($i = count($unit); $i < $n; $i++) {
+        $kode = satu("UPDATE kategori_perlengkapan SET nomor_terakhir = nomor_terakhir + 1 WHERE id = :k
+                      RETURNING kode_awalan || '-' || LPAD(nomor_terakhir::text, 3, '0')", ['k' => $kategori_id]);
+        jalankan("INSERT INTO perlengkapan (kode_unit, nama, merek, kategori_id, kondisi, status_aktif, catatan)
+                  VALUES (:kode, :nama, :merek, :k, 'Baik', 'Aktif', 'Unit tambahan data uji (FIX-05)')",
+            ['kode' => $kode, 'nama' => $nama !== '' ? $nama : 'Unit Uji', 'merek' => $merek, 'k' => $kategori_id]);
+    }
+    return $i > count($unit) ? $pilih() : $unit;
+}
+
+// FIX-05: simulasi data lama — alokasi Studio yang dibuat sebelum reservasi eksklusif (satu unit di beberapa proyek).
+// Aplikasi kini menolaknya, jadi kebutuhan dan alokasi ditulis langsung (hanya database _test). Periode alokasi mengikuti
+// rentang_alokasi(): tanggal batas persiapan s.d. tanggal selesai proyek. Hasil: id alokasi.
+function alokasi_lama_uji(int $proyek_id, string $nama, int $unit_id): int
+{
+    $kid = (int) satu('INSERT INTO kebutuhan_proyek (proyek_id, nama, kategori_id, jumlah)
+                       SELECT :p, :n, kategori_id, 1 FROM perlengkapan WHERE id = :u RETURNING id', ['p' => $proyek_id, 'n' => $nama, 'u' => $unit_id]);
+    return (int) satu("INSERT INTO alokasi_barang (kebutuhan_id, sumber, perlengkapan_id, jumlah, tgl_mulai, tgl_selesai, status, catatan)
+                       SELECT :k, 'Studio', :u, 1, p.deadline_persiapan::date, p.selesai::date, 'Dikonfirmasi', 'Data lama (simulasi uji FIX-05)'
+                       FROM proyek p WHERE p.id = :p RETURNING id", ['k' => $kid, 'u' => $unit_id, 'p' => $proyek_id]);
+}
+
 function arsipkan_proyek_uji(string $awalan): void
 {
     $proyek = semua("SELECT DISTINCT p.id FROM proyek p JOIN transaksi_barang t ON t.proyek_id = p.id WHERE p.nama LIKE :n", ['n' => $awalan . '%']);

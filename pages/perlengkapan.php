@@ -197,9 +197,10 @@ if ($kelola && $tab !== 'eksternal') {
 judul_halaman('Perlengkapan', $tab === 'eksternal' ? 'Barang Rental dan Milik Kru yang dialokasikan ke proyek. Barang ini sementara, bukan aset tetap studio.' : 'Inventaris unit studio. Status pemakaian dihitung otomatis dari alokasi, serah terima, dan kondisi unit.', $aksi_kepala);
 ?>
 <?php if ($tab !== 'eksternal'): ?>
-<div class="grid-kpi">
+<div class="grid-kpi grid-kpi-5">
 <div class="kartu kpi"><p class="kpi-label">Total unit</p><p class="kpi-angka"><?= count(semua_perlengkapan()) ?></p><p class="kpi-ket"><?= count(semua_kategori()) ?> kategori</p></div>
 <div class="kartu kpi"><p class="kpi-label">Tersedia</p><p class="kpi-angka teks-hijau"><?= $ringkas['Tersedia'] ?></p><p class="kpi-ket">Siap dialokasikan</p></div>
+<div class="kartu kpi" data-kpi-dialokasikan><p class="kpi-label">Dialokasikan</p><p class="kpi-angka teks-kuning"><?= $ringkas['Dialokasikan'] ?></p><p class="kpi-ket">Dipesan proyek, belum diserahkan</p></div>
 <div class="kartu kpi"><p class="kpi-label">Dipinjam</p><p class="kpi-angka teks-biru"><?= $ringkas['Dipinjam'] ?></p><p class="kpi-ket">Sedang di luar studio</p></div>
 <div class="kartu kpi"><p class="kpi-label">Tidak tersedia</p><p class="kpi-angka teks-merah"><?= $ringkas['Tidak Tersedia'] ?></p><p class="kpi-ket">Maintenance, rusak, atau nonaktif</p></div>
 </div>
@@ -461,7 +462,7 @@ $unit_tampil = array_filter(semua_perlengkapan(), function ($u) use ($f_kategori
 <div class="bidang">
 <label for="saring-status">Pemakaian</label>
 <select id="saring-status" name="status" data-kirim-otomatis>
-<?= opsi(['Tersedia' => 'Tersedia', 'Dipinjam' => 'Dipinjam', 'Tidak Tersedia' => 'Tidak tersedia'], $f_status, 'Semua status') ?>
+<?= opsi(['Tersedia' => 'Tersedia', 'Dialokasikan' => 'Dialokasikan', 'Dipinjam' => 'Dipinjam', 'Tidak Tersedia' => 'Tidak tersedia'], $f_status, 'Semua status') ?>
 </select>
 </div>
 <div class="bidang bidang-lebar">
@@ -495,20 +496,21 @@ $unit_tampil = array_filter(semua_perlengkapan(), function ($u) use ($f_kategori
 <?php foreach ($unit_kat as $u): ?>
 <?php
 $status = status_pemakaian($u);
-$keluar = alokasi_keluar_unit($u['id']);
-$berikut = jadwal_berikutnya($u['id']);
+$ket = keterangan_status_unit((int) $u['id']);
 ?>
 <tr>
 <td data-label="Unit"><strong><?= e($u['kode_unit']) ?></strong> <?= $u['status_aktif'] !== 'Aktif' ? badge('Nonaktif') : '' ?><div class="kecil redup"><?= e($u['nama']) ?> · <?= e($u['merek']) ?><?= $u['catatan'] !== '' ? ' · ' . e($u['catatan']) : '' ?></div></td>
 <td data-label="Kondisi"><?= badge($u['kondisi']) ?></td>
 <td data-label="Pemakaian">
 <?= badge($status) ?>
-<?php if ($keluar): ?>
-<?php $pk = cari_proyek($keluar['proyek_id']); ?>
-<div class="kecil redup" data-unit-di-proyek>Masih di <?= e($pk['kode'] ?? '?') ?> · jadwal selesai <?= e(tgl($keluar['tgl_selesai'], 'singkat')) ?></div>
-<?php elseif ($berikut): ?>
-<?php $pb = cari_proyek($berikut['proyek_id']); ?>
-<div class="kecil redup">Berikutnya <?= e($pb['kode'] ?? '?') ?> · <?= e(rentang_tgl($berikut['tgl_mulai'], $berikut['tgl_selesai'])) ?></div>
+<?php if ($ket['utama'] !== ''): ?>
+<div class="kecil redup teks-pecah" data-unit-di-proyek><?= e($ket['utama']) ?></div>
+<?php endif; ?>
+<?php foreach ($ket['lain'] as $baris_lain): ?>
+<div class="kecil teks-kuning teks-pecah" data-unit-konflik><?= e($baris_lain) ?></div>
+<?php endforeach; ?>
+<?php if ($ket['konflik']): ?>
+<div class="kecil teks-kuning" data-unit-konflik-catatan>Data lama: unit terikat lebih dari satu proyek. Batalkan atau ganti alokasi yang tidak dipakai.</div>
 <?php endif; ?>
 </td>
 <?php if ($kelola): ?>
