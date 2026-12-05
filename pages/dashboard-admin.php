@@ -16,6 +16,7 @@ $di_proyek = ringkasan_barang_proyek();
 $eksternal = $di_proyek['per_sumber']['Rental'] + $di_proyek['per_sumber']['Milik Kru'];
 $insiden = kpi_insiden();
 $kondisi = kondisi_aset();
+$hilang_r = ringkasan_kehilangan();
 $aktivitas = array_slice(daftar_riwayat(), 0, 6);
 
 $halaman = ['menu' => 'dashboard', 'bagian' => 'Super Admin', 'judul' => 'Dashboard'];
@@ -77,7 +78,7 @@ judul_halaman('Selamat datang, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 
 
 <section class="kartu">
 <div class="kartu-kepala">
-<div><h2>Kondisi aset</h2><p><?= $kondisi['Baik'] + $kondisi['Maintenance'] + $kondisi['Rusak'] ?> unit Studio aktif<?= $kondisi['nonaktif'] ? ' · ' . $kondisi['nonaktif'] . ' nonaktif' : '' ?>.</p></div>
+<div><h2>Kondisi aset</h2><p><?= $kondisi['Baik'] + $kondisi['Maintenance'] + $kondisi['Rusak'] + $kondisi['Hilang'] ?> unit Studio aktif<?= $kondisi['nonaktif'] ? ' · ' . $kondisi['nonaktif'] . ' nonaktif' : '' ?>.</p></div>
 <a href="<?= e(url('pages/perlengkapan.php')) ?>" class="tautan-kecil">Lihat inventaris</a>
 </div>
 <ul class="daftar">
@@ -87,6 +88,10 @@ judul_halaman('Selamat datang, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 
 <?= badge($k, (string) $kondisi[$k]) ?>
 </li>
 <?php endforeach; ?>
+<li class="daftar-baris" data-kondisi-hilang>
+<div class="daftar-utama"><p class="daftar-judul">Hilang</p><p class="daftar-sub"><?= $hilang_r['ditangani'] ?> kehilangan masih ditangani · <?= $hilang_r['diselesaikan'] ?> diselesaikan tanpa barang ditemukan<?php if ($hilang_r['ditangani'] || $hilang_r['diselesaikan']): ?> · <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden')) ?>">Lihat laporan</a><?php endif; ?></p></div>
+<?= badge('Hilang', (string) $hilang_r['unit_hilang']) ?>
+</li>
 </ul>
 </section>
 </div>

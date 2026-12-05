@@ -13,6 +13,59 @@ if (is_post()) {
     }
     $pilih = array_map('intval', input_daftar('alokasi'));
 
+    if ($aksi === 'catat_kehilangan') {
+        // FIX-06: kehilangan unit Studio yang sudah keluar dan belum kembali fisik. Terpisah dari pengembalian: tidak membuat
+        // transaksi Kembali. Pelapor dan waktu laporan diambil dari sesi dan jam server, bukan dari formulir.
+        wajib_boleh('kehilangan.catat');
+        $modal = 'dialog-kehilangan';
+        $alokasi_id = input('alokasi_id');
+        $a = preg_match('/^\d{1,9}$/', $alokasi_id) ? cari_alokasi((int) $alokasi_id) : null;
+        if (!preg_match('/^\d{1,9}$/', input('proyek_id')) || !$a || (int) $a['proyek_id'] !== (int) $proyek['id']) {
+            flash('error', 'Kehilangan tidak dicatat: alokasi bukan milik proyek ' . $proyek['kode'] . '. Muat ulang halaman lalu ulangi.');
+            muat_ulang();
+        }
+        $kronologi = input('kronologi');
+        $galat = [];
+        if (mb_strlen($kronologi) < 10) {
+            $galat['kronologi'] = 'Tulis kronologi kehilangan minimal 10 karakter: kapan dan di mana barang terakhir terlihat, serta siapa yang membawanya.';
+        } elseif (mb_strlen($kronologi) > 300) {
+            $galat['kronologi'] = 'Kronologi maksimal 300 karakter.';
+        }
+        if (input('konfirmasi') !== '1') {
+            $galat['konfirmasi'] = 'Centang pernyataan bahwa perlengkapan akan dicatat sebagai hilang.';
+        }
+        if ($galat) {
+            simpan_form($modal, ['alokasi_id' => (string) $a['id'], 'proyek_id' => (string) $proyek['id'], 'kronologi' => $kronologi], $galat);
+            muat_ulang();
+        }
+        try {
+            $hasil = catat_kehilangan((int) $proyek['id'], (int) $a['id'], $kronologi);
+        } catch (Throwable $e) {
+            if (!galat_db($e)) {
+                throw $e;
+            }
+            // Pengaman terakhir UNIQUE (detail_id) bila dua laporan lolos bersamaan, atau database bermasalah.
+            error_log('PhotoOps: catat kehilangan gagal: ' . $e->getMessage());
+            flash('error', 'Kehilangan belum dicatat: data unit berubah atau database sedang bermasalah. Tidak ada data yang berubah; muat ulang lalu periksa kembali.');
+            muat_ulang();
+        }
+        $nama_unit = nama_barang_alokasi($a);
+        $pesan_gagal = [
+            'tidak_ada' => 'alokasi tidak ditemukan.',
+            'bukan_studio' => 'hanya unit Studio yang dicatat lewat laporan kehilangan.',
+            'belum_keluar' => $nama_unit . ' belum pernah tercatat keluar.',
+            'sudah_kembali' => $nama_unit . ' sudah tercatat kembali secara fisik.',
+            'sudah_dilaporkan' => $nama_unit . ' sudah dilaporkan hilang (' . ($hasil['kode'] ?? '?') . '). Laporan tidak dicatat dua kali.',
+        ];
+        if ($hasil['status'] !== 'ok') {
+            flash('error', 'Kehilangan tidak dicatat: ' . ($pesan_gagal[$hasil['status']] ?? 'permintaan tidak sah.'));
+            muat_ulang();
+        }
+        flash('info', $hasil['kode'] . ': ' . $nama_unit . ' dicatat hilang dari ' . $proyek['kode'] . '. Unit berkondisi Hilang dan tidak dapat dialokasikan sampai ditemukan dan diperiksa; '
+            . 'tindak lanjut di Perlengkapan › Insiden.');
+        muat_ulang();
+    }
+
     if ($aksi === 'checkout') {
         // Sprint 3B: satu-satunya jalur Barang Keluar (Studio, Rental, Milik Kru).
         // Semua item divalidasi dulu; satu item gagal = seluruh transaksi batal tanpa mutasi.
@@ -188,6 +241,11 @@ if (is_post()) {
                     $masalah[] = $nama_a . ': seluruh unit sudah tercatat kembali (' . (cari_transaksi((int) ($serah['trx_kembali'] ?? 0))['kode'] ?? '?') . ').';
                     continue;
                 }
+                if ($a['sumber'] === 'Studio' && (!empty($serah['hilang']) || !empty($serah['hilang_selesai']))) {
+                    $ins_hilang = $serah['hilang'] ?: $serah['hilang_selesai'];
+                    $masalah[] = $nama_a . ': tercatat hilang (' . $ins_hilang['kode'] . '). Bila barangnya sudah ditemukan, catat lewat "Barang ditemukan" di laporan kehilangannya (Perlengkapan › Insiden).';
+                    continue;
+                }
                 $saldo = $saldo_masuk[$id] ?? null;
                 if (!is_string($saldo) || !preg_match('/^\d{1,6}$/', $saldo)) {
                     $masalah[] = $nama_a . ': saldo formulir tidak ditemukan. Muat ulang halaman lalu ulangi.';
@@ -325,6 +383,7 @@ $transaksi = daftar_transaksi();
 $jumlah_siap = array_sum(array_column($siap, 'bisa_unit'));
 $proyek_bisa = count(array_filter($siap, fn ($s) => $s['bisa_unit'] > 0));
 $luar_sumber = hitung_per_sumber($di_luar_semua);
+$luar_hilang = count(array_filter($di_luar_semua, fn ($u) => !empty($u['hilang'])));
 
 $halaman = ['menu' => 'serah_terima', 'bagian' => 'Operasional', 'judul' => 'Serah Terima Barang'];
 require ROOT . '/includes/layout_head.php';
@@ -335,7 +394,7 @@ judul_halaman('Serah Terima Barang', 'Catat barang Studio, Rental, dan Milik Kru
 <div class="kartu kpi"><p class="kpi-label">Siap keluar</p><p class="kpi-angka"><?= $jumlah_siap ?></p><p class="kpi-ket">unit dari <?= $proyek_bisa ?> proyek terkonfirmasi</p></div>
 <div class="kartu kpi"><p class="kpi-label">Sedang di luar</p><p class="kpi-angka teks-biru"><?= array_sum($luar_sumber) ?></p><p class="kpi-ket"><?= array_sum($luar_sumber) ? e(teks_per_sumber($luar_sumber)) . ' unit masih di proyek' : 'unit belum kembali' ?></p></div>
 <div class="kartu kpi"><p class="kpi-label">Alokasi belum kembali</p><p class="kpi-angka" data-kpi-alokasi-di-proyek><?= count($di_luar_semua) ?></p><p class="kpi-ket">baris alokasi dengan sisa di <?= count($luar) ?> proyek</p></div>
-<div class="kartu kpi"><p class="kpi-label">Unit Studio di proyek</p><p class="kpi-angka" data-kpi-studio-di-proyek><?= $luar_sumber['Studio'] ?></p><p class="kpi-ket">unit fisik, tidak tersedia untuk proyek lain</p></div>
+<div class="kartu kpi"><p class="kpi-label">Unit Studio di proyek</p><p class="kpi-angka" data-kpi-studio-di-proyek><?= $luar_sumber['Studio'] ?></p><p class="kpi-ket"><?= $luar_hilang ? '<span class="teks-merah" data-kpi-hilang>termasuk ' . $luar_hilang . ' dilaporkan hilang (masih ditangani)</span>' : 'unit fisik, tidak tersedia untuk proyek lain' ?></p></div>
 </div>
 
 <div class="grid-2-rata">
@@ -385,19 +444,30 @@ $ps = hitung_per_sumber($kelompok_serah['unit'], true);
 <?php else: ?>
 <ul class="daftar">
 <?php foreach ($luar as $id_luar => $kelompok_serah): ?>
-<?php $kp = $kelompok_serah['proyek']; ?>
+<?php
+$kp = $kelompok_serah['proyek'];
+$bisa_kembali = array_filter($kelompok_serah['unit'], fn ($u) => empty($u['hilang']));
+$jml_hilang = count($kelompok_serah['unit']) - count($bisa_kembali);
+?>
 <li class="daftar-baris daftar-baris-atas" data-kembali-proyek="<?= (int) $kp['id'] ?>">
 <span class="ikon-bulat ikon-biru"><?= ikon('arrow-down-left', 16) ?></span>
 <div class="daftar-utama">
 <p class="daftar-judul"><a href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=serah')) ?>"><?= e($kp['kode']) ?> · <?= e($kp['nama']) ?></a><?= proyek_aktif($kp) ? '' : ' <span class="redup">· ' . e($kp['status']) . '</span>' ?></p>
+<?php if ($jml_hilang): ?><p class="daftar-sub teks-merah" data-hilang-proyek><?= $jml_hilang ?> unit dilaporkan hilang dan masih ditangani — tidak dicatat lewat pengembalian biasa.</p><?php endif; ?>
 <ul class="unit-mini">
 <?php foreach ($kelompok_serah['unit'] as $u): ?>
 <?php $ua = $u['alokasi']; ?>
-<li data-saldo-alokasi="<?= (int) $ua['id'] ?>"><span><?= e($ua['sumber'] === 'Studio' ? ($u['unit']['kode_unit'] ?? '?') : nama_barang_alokasi($ua) . ($u['jumlah'] > 1 ? ' × ' . $u['jumlah'] : '')) ?></span><?php if ($ua['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $ua['sumber']))) ?>"><?= e($ua['sumber']) ?></span> <span class="redup">keluar <?= (int) $u['jumlah_keluar'] ?> · kembali <?= (int) $u['jumlah_kembali'] ?> · sisa <?= (int) $u['jumlah'] ?></span><?php endif; ?> <?= $u['status_kembali'] === 'Kembali Sebagian' ? badge('Kembali Sebagian') : '' ?> <span class="redup" data-jadwal-selesai>jadwal selesai <?= e(tgl($ua['tgl_selesai'], 'singkat')) ?></span></li>
+<li data-saldo-alokasi="<?= (int) $ua['id'] ?>"<?= !empty($u['hilang']) ? ' data-hilang-alokasi' : '' ?>><span><?= e($ua['sumber'] === 'Studio' ? ($u['unit']['kode_unit'] ?? '?') : nama_barang_alokasi($ua) . ($u['jumlah'] > 1 ? ' × ' . $u['jumlah'] : '')) ?></span><?php if ($ua['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $ua['sumber']))) ?>"><?= e($ua['sumber']) ?></span> <span class="redup">keluar <?= (int) $u['jumlah_keluar'] ?> · kembali <?= (int) $u['jumlah_kembali'] ?> · sisa <?= (int) $u['jumlah'] ?></span><?php endif; ?> <?= $u['status_kembali'] === 'Kembali Sebagian' ? badge('Kembali Sebagian') : '' ?>
+<?php if (!empty($u['hilang'])): ?>
+<?= badge('Hilang') ?> <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $u['hilang']['id'])) ?>"><?= e(teks_status_kehilangan($u['hilang'])) ?></a>
+<?php else: ?>
+<span class="redup" data-jadwal-selesai>jadwal selesai <?= e(tgl($ua['tgl_selesai'], 'singkat')) ?></span>
+<?php if (boleh('kehilangan.catat') && bisa_catat_kehilangan($u)): ?> <?= tombol_modal('dialog-kehilangan', 'Catat kehilangan', data_dialog_kehilangan($ua), '', 'tautan-kecil tautan-bahaya') ?><?php endif; ?>
+<?php endif; ?></li>
 <?php endforeach; ?>
 </ul>
 </div>
-<?php if ($kelola): ?>
+<?php if ($kelola && $bisa_kembali): ?>
 <button type="button" class="btn btn-sekunder btn-kecil" data-buka="dialog-kembali-<?= (int) $kp['id'] ?>"><?= ikon('arrow-down-left', 16) ?><span>Terima kembali</span></button>
 <?php endif; ?>
 </li>
@@ -453,8 +523,13 @@ if ($kelola) {
     }
     $jenis_serah = 'kembali';
     foreach ($luar as $kelompok_serah) {
-        require ROOT . '/partials/modal_serah_terima.php';
+        if (array_filter($kelompok_serah['unit'], fn ($u) => empty($u['hilang']))) {
+            require ROOT . '/partials/modal_serah_terima.php';
+        }
     }
+}
+if (boleh('kehilangan.catat') && $luar) {
+    require ROOT . '/partials/modal_kehilangan.php';
 }
 ?>
 <?php require ROOT . '/includes/layout_foot.php'; ?>

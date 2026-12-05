@@ -453,8 +453,12 @@ cek('J13a setelah unit bebas, proyek berhasil dibuka kembali + riwayat status', 
     && riwayat_baru('Proyek', 'Status proyek diubah') >= 2 && pesanan_ganda() === 0, $h['pesan'] . $h['galat']);
 $h = ubah_proyek_form($pB, ['nama' => 'UJIJD Beta Aktif Lagi']);
 cek('J13b sesudah aktif, data proyek bisa diubah lagi', proyek_db($pB)['nama'] === 'UJIJD Beta Aktif Lagi', $h['galat']);
+$status_h = proyek_db($pH)['status'];
 $h = ubah_proyek_form($pH, ['status' => 'Selesai']);
-cek('J13c proyek dengan barang masih keluar tetap bisa ditandai Selesai (pengembalian dicatat kemudian)', proyek_db($pH)['status'] === 'Selesai', $h['galat']);
+// FIX-06 mengubah aturan ini: sebelumnya proyek dengan barang masih keluar tetap bisa ditandai Selesai (J13c lama).
+// Sekarang ditolak dengan alasan yang jelas sampai unit Studio kembali atau kehilangannya diselesaikan.
+cek('J13c proyek dengan unit Studio masih keluar TIDAK bisa ditandai Selesai (FIX-06); status tetap, alasan disebutkan',
+    proyek_db($pH)['status'] === $status_h && str_contains($h['galat'], 'belum bisa ditandai Selesai') && str_contains($h['galat'], 'belum kembali'), $h['galat']);
 
 echo "\n== J14 Hak akses\n";
 $sebelum_p = proyek_db($pA);

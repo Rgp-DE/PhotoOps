@@ -50,6 +50,11 @@ function hak_akses(): array
         'serah_terima.lihat' => ['sa', 'pi'],
         'serah_terima.kelola' => ['sa', 'pi'],
         'insiden.kelola' => ['sa', 'pi'],
+        // FIX-06 kehilangan unit Studio: mencatat dan memulihkan (barang ditemukan) oleh Super Admin/Petugas Inventaris;
+        // menyelesaikan kasus tanpa barang ditemukan (keputusan administratif) hanya Super Admin.
+        'kehilangan.catat' => ['sa', 'pi'],
+        'kehilangan.pulihkan' => ['sa', 'pi'],
+        'kehilangan.selesaikan' => ['sa'],
         'pengguna.kelola' => ['sa'],
         'dashboard.admin' => ['sa'],
         'riwayat.lihat' => ['sa', 'pi'],

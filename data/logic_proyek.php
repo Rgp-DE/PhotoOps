@@ -216,7 +216,8 @@ function buat_proyek(array $isi, int $pembuat_id): ?array
 // data lain baru bisa diubah sesudah proyek aktif. Saat dibuka kembali, unit Studio-nya dicek bentrok ulang.
 // Waktu mulai yang diubah harus memenuhi aturan H+1 (galat_mulai_lampau); waktu mulai tersimpan boleh dipertahankan.
 // $isi['deadline_persiapan'] = null (form): batas persiapan otomatis lewat deadline_untuk_jadwal().
-// Hasil: ['status' => ok | tidak_ada | pic_tidak_sah | proyek_tutup | mulai_lampau | jadwal_terkunci | bentrok, 'lama' => data proyek sebelum diubah, 'jadwal' => ...].
+// Hasil: ['status' => ok | tidak_ada | pic_tidak_sah | proyek_tutup | mulai_lampau | tanggungan_terbuka | jadwal_terkunci | bentrok,
+//         'lama' => data proyek sebelum diubah, 'jadwal' => ..., 'tanggungan' => tanggungan_studio_db()].
 function ubah_proyek(int $id, array $isi): array
 {
     $hasil = sql_transaksi(function () use ($id, $isi) {
@@ -240,6 +241,18 @@ function ubah_proyek(int $id, array $isi): array
         $pic_baru = kunci_pengguna_kru($isi['pic_id']);
         if ($pic_baru === null) {
             return ['status' => 'pic_tidak_sah', 'lama' => $lama];
+        }
+        // FIX-06: proyek baru boleh DITUTUP (Selesai atau Dibatalkan) bila semua unit Studio yang keluar sudah selesai
+        // kewajibannya (kembali fisik, atau kehilangannya diselesaikan Super Admin). Dibatalkan diperlakukan sama agar tidak
+        // menjadi jalan pintas menutup proyek dengan barang yang masih di luar atau kehilangan yang belum ditangani.
+        // Dibaca setelah baris proyek dikunci; pengembalian, pencatatan kehilangan, dan penyelesaiannya juga mengunci proyek
+        // lebih dulu, jadi hasilnya tidak bisa berubah sampai COMMIT. Proyek yang sudah tertutup (data lama) tetap bisa
+        // menyelesaikan kewajibannya lewat Serah Terima dan Insiden.
+        if (proyek_aktif($lama) && !proyek_aktif($isi)) {
+            $tanggungan = tanggungan_studio_db($id);
+            if ($tanggungan['belum_kembali'] || $tanggungan['hilang']) {
+                return ['status' => 'tanggungan_terbuka', 'lama' => $lama, 'tanggungan' => $tanggungan];
+            }
         }
         $jadwal = sinkron_jadwal_alokasi($id, $lama, $isi);
         if ($jadwal['status'] !== 'ok') {
@@ -459,7 +472,18 @@ function jumlah_alokasi(array $alokasi): int
 
 function alokasi_bisa_diperiksa(array $alokasi): bool
 {
-    return $alokasi['status'] === 'Dikonfirmasi' && ($alokasi['sumber'] !== 'Rental' || !empty($alokasi['diterima_pada']));
+    return $alokasi['status'] === 'Dikonfirmasi' && ($alokasi['sumber'] !== 'Rental' || !empty($alokasi['diterima_pada']))
+        && !alokasi_unit_hilang($alokasi);
+}
+
+// FIX-06: alokasi Studio yang BELUM keluar sementara unitnya tercatat Hilang (reservasi lama). Tidak bisa diperiksa di
+// checklist persiapan maupun dikeluarkan; alokasinya tetap ada (tidak dihapus otomatis) dan bisa dibatalkan atau diganti.
+// Alokasi yang hilang SETELAH keluar tidak termasuk: persiapannya sudah lewat dan kehilangannya ditangani lewat laporan.
+function alokasi_unit_hilang(array $alokasi): bool
+{
+    return $alokasi['sumber'] === 'Studio' && !empty($alokasi['perlengkapan_id'])
+        && (cari_perlengkapan((int) $alokasi['perlengkapan_id'])['kondisi'] ?? '') === 'Hilang'
+        && !isset(serah_alokasi((int) $alokasi['id'])['keluar']);
 }
 
 function alokasi_diperiksa(array $alokasi, array $diperiksa): bool
@@ -488,8 +512,11 @@ function pemenuhan_kebutuhan(array $kebutuhan): array
     $diperiksa = id_diperiksa((int) $kebutuhan['proyek_id']);
     $proyek = cari_proyek((int) $kebutuhan['proyek_id']);
     $aktif = $proyek && proyek_aktif($proyek);
+    // FIX-06: 'kembali' = kembali fisik saja; 'di_luar' = kewajiban yang belum selesai (termasuk kehilangan yang masih
+    // ditangani); 'hilang' = kehilangan masih ditangani; 'hilang_selesai' = kehilangan diselesaikan tanpa barang ditemukan
+    // dan barangnya belum kembali.
     $hasil = ['dialokasikan' => 0, 'direncanakan' => 0, 'dikonfirmasi' => 0, 'diperiksa' => 0, 'siap' => 0, 'siap_eksternal' => 0, 'eksternal' => 0,
-        'eksternal_keluar' => 0, 'keluar' => 0, 'di_luar' => 0, 'kembali' => 0, 'kembali_bermasalah' => 0];
+        'eksternal_keluar' => 0, 'keluar' => 0, 'di_luar' => 0, 'kembali' => 0, 'kembali_bermasalah' => 0, 'hilang' => 0, 'hilang_selesai' => 0];
     foreach (alokasi_kebutuhan($kebutuhan['id']) as $alokasi) {
         if ($alokasi['status'] === 'Dibatalkan') {
             continue;
@@ -518,7 +545,7 @@ function pemenuhan_kebutuhan(array $kebutuhan): array
             // Sprint 3C: hitung dari jumlah transaksi (keluar, akumulasi kembali, sisa), bukan dari banyaknya baris.
             $keluar_j = $serah['jumlah_keluar'] ?? $qty;
             $kembali_j = $serah['jumlah_kembali'] ?? 0;
-            $sisa_j = $serah['sisa'] ?? max(0, $keluar_j - $kembali_j);
+            $sisa_j = $serah['kewajiban'] ?? max(0, $keluar_j - $kembali_j);
             $hasil['keluar'] += $keluar_j;
             if ($alokasi['sumber'] !== 'Studio') {
                 $hasil['eksternal_keluar'] += $keluar_j;
@@ -527,6 +554,11 @@ function pemenuhan_kebutuhan(array $kebutuhan): array
             $hasil['kembali_bermasalah'] += $kembali_j - ($serah['kondisi_rincian']['Baik'] ?? 0);
             if ($sisa_j > 0) {
                 $hasil['di_luar'] += $sisa_j;
+            }
+            if (!empty($serah['hilang'])) {
+                $hasil['hilang']++;
+            } elseif (!empty($serah['hilang_selesai']) && ($serah['sisa'] ?? 0) > 0) {
+                $hasil['hilang_selesai']++;
             }
         }
     }
@@ -570,6 +602,12 @@ function rincian_pemenuhan(array $p): string
         if ($p['kembali_bermasalah'] > 0) {
             $teks .= ' (' . $p['kembali_bermasalah'] . ' Rusak/Maintenance)';
         }
+        if ($p['hilang'] > 0) {
+            $teks .= ' · hilang (ditangani) ' . $p['hilang'];
+        }
+        if ($p['hilang_selesai'] > 0) {
+            $teks .= ' · hilang (diselesaikan) ' . $p['hilang_selesai'];
+        }
         if ($p['eksternal'] > $p['eksternal_keluar']) {
             $teks .= ' · ' . ($p['eksternal'] - $p['eksternal_keluar']) . ' unit Rental/Kru belum keluar';
         }
@@ -585,6 +623,10 @@ function status_pergerakan(array $hitung): string
     if ($hitung['di_luar'] > 0) {
         // Sprint 3E final: berdasarkan saldo transaksi saja, tidak lagi membedakan "lewat jadwal event".
         return $hitung['kembali'] > 0 ? 'Pengembalian Sebagian' : 'Belum Kembali';
+    }
+    // FIX-06: kewajiban selesai, tetapi ada unit yang tidak kembali (kehilangan diselesaikan) — bukan "Sudah Kembali".
+    if (($hitung['hilang_selesai'] ?? 0) > 0) {
+        return 'Selesai dengan Kehilangan';
     }
     return $hitung['eksternal'] > 0 ? 'Studio Sudah Kembali' : 'Sudah Kembali';
 }
@@ -636,7 +678,8 @@ function persiapan_proyek(array $proyek): array
     $rekam = rekam_persiapan((int) $proyek['id']);
     $tersimpan = array_map('intval', $rekam['diperiksa'] ?? []);
     $id_bisa = array_map(fn ($a) => (int) $a['id'], array_filter($item, 'alokasi_bisa_diperiksa'));
-    $id_tunggu_vendor = array_map(fn ($a) => (int) $a['id'], array_filter($item, fn ($a) => $a['status'] === 'Dikonfirmasi' && !alokasi_bisa_diperiksa($a)));
+    $id_tertahan = array_map(fn ($a) => (int) $a['id'], array_filter($item, fn ($a) => $a['status'] === 'Dikonfirmasi' && !alokasi_bisa_diperiksa($a)));
+    $id_tunggu_vendor = array_map(fn ($a) => (int) $a['id'], array_filter($item, fn ($a) => $a['status'] === 'Dikonfirmasi' && $a['sumber'] === 'Rental' && !alokasi_bisa_diperiksa($a)));
     $diperiksa = array_values(array_intersect($tersimpan, $id_bisa));
     $total = count($item);
     $selesai = count($diperiksa);
@@ -662,7 +705,8 @@ function persiapan_proyek(array $proyek): array
         'status' => $status,
         'menunggu' => $menunggu,
         'menunggu_vendor' => count($id_tunggu_vendor),
-        'centang_tertahan' => array_values(array_intersect($tersimpan, $id_tunggu_vendor)),
+        'unit_hilang' => count(array_filter($item, fn ($a) => $a['status'] !== 'Dibatalkan' && alokasi_unit_hilang($a))),
+        'centang_tertahan' => array_values(array_intersect($tersimpan, $id_tertahan)),
         'kurang' => $kurang,
         'lewat' => $lewat,
         'diperbarui_pada' => $rekam['diperbarui_pada'] ?? null,
@@ -762,7 +806,7 @@ function syarat_persiapan(array $proyek): array
         'belum_konfirmasi' => 'Masih ada %d alokasi yang belum dikonfirmasi.',
         'rental_belum_terima' => 'Ada %d barang rental yang belum tercatat diterima dari vendor.',
         'rental_dikembalikan' => 'Ada %d barang rental yang sudah dikembalikan ke vendor, jadi tidak lagi tersedia untuk proyek ini.',
-        'unit_tidak_layak' => 'Ada %d unit studio yang tidak layak pakai (rusak, maintenance, nonaktif, atau dihapus).',
+        'unit_tidak_layak' => 'Ada %d unit studio yang tidak layak pakai (rusak, maintenance, hilang, nonaktif, atau dihapus).',
         'unit_bentrok' => 'Ada %d unit studio yang masih keluar di proyek lain.',
         'belum_diperiksa' => 'Masih ada %d perlengkapan yang belum diperiksa.',
     ];
@@ -1035,6 +1079,10 @@ function simpan_proyek_dari_form(array $pengguna): void
         }
         if ($hasil['status'] === 'mulai_lampau') {
             simpan_form('dialog-proyek', $data + ['id' => $id] + $tersimpan, ['mulai' => galat_mulai_lampau($isi['mulai'], $hasil['lama']['mulai'])]);
+            muat_ulang();
+        }
+        if ($hasil['status'] === 'tanggungan_terbuka') {
+            simpan_form('dialog-proyek', $data + ['id' => $id] + $tersimpan, ['status' => pesan_tanggungan_proyek($hasil['tanggungan'], $isi['status'])]);
             muat_ulang();
         }
         if (in_array($hasil['status'], ['jadwal_terkunci', 'bentrok'], true)) {
