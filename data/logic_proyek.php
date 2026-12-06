@@ -150,6 +150,66 @@ function peran_di_proyek(int $proyek_id, int $pengguna_id): string
     return '';
 }
 
+// ---------------------------------------------------------------------------------------------
+// FIX-07 PIC Project Access: hak kelola kebutuhan yang KONTEKSTUAL per proyek (bukan peran login keempat).
+//   'petugas' = Super Admin / Petugas Inventaris (hak global kebutuhan.kelola, aturannya tidak berubah);
+//   'pic'     = User/Kru aktif yang tercatat sebagai proyek.pic_id PROYEK INI. Hanya kebutuhan proyek ini: tambah, isi dari
+//               preset, serta ubah/hapus kebutuhan yang belum punya alokasi aktif maupun riwayat serah terima;
+//   ''        = tidak boleh (kru biasa, PIC proyek lain, akun nonaktif, tamu).
+// Dibaca dari data database request ini (akun lewat pengguna_masuk(), proyek lewat cari_proyek()), bukan dari form/frontend,
+// sehingga begitu PIC diganti hak PIC lama hilang dan PIC baru mendapatkannya. Fungsi tulis kebutuhan memeriksa ulang di dalam
+// transaksi setelah baris proyek dikunci (tolak_pic_db di data/logic_alokasi.php) agar tidak bisa didahului penggantian PIC.
+// ---------------------------------------------------------------------------------------------
+function pengelola_kebutuhan(array $proyek): string
+{
+    if (boleh('kebutuhan.kelola')) {
+        return 'petugas';
+    }
+    $pengguna = pengguna_masuk();
+    if ($pengguna && $pengguna['status'] === 'Aktif' && $pengguna['peran'] === 'us' && (int) $proyek['pic_id'] === (int) $pengguna['id']) {
+        return 'pic';
+    }
+    return '';
+}
+
+// Handler POST: tolak bila bukan pengelola kebutuhan proyek ini (pesan sama dengan wajib_boleh()). Hasil: 'petugas' | 'pic'.
+function wajib_kelola_kebutuhan(array $proyek): string
+{
+    $pengelola = pengelola_kebutuhan($proyek);
+    if ($pengelola === '') {
+        flash('error', 'Anda tidak memiliki izin untuk tindakan itu.');
+        muat_ulang();
+    }
+    return $pengelola;
+}
+
+// Kebutuhan yang sudah punya alokasi aktif (selain Dibatalkan) atau riwayat serah terima tidak bisa diubah/dihapus oleh PIC;
+// pemenuhannya dikelola Petugas Inventaris. Dipakai untuk tampilan dan pesan; simpan/hapus memeriksa ulang di dalam transaksi.
+function kebutuhan_terkunci_pic(array $kebutuhan): bool
+{
+    return pemenuhan_kebutuhan($kebutuhan)['terisi'] > 0 || kebutuhan_punya_serah((int) $kebutuhan['id']);
+}
+
+function pesan_kebutuhan_terkunci_pic(string $judul): string
+{
+    return 'Kebutuhan ' . $judul . ' sudah memiliki alokasi barang, jadi tidak bisa diubah atau dihapus oleh PIC. Koordinasikan perubahan dengan Petugas Inventaris.';
+}
+
+// Hasil fungsi kebutuhan yang ditolak pemeriksaan PIC di dalam transaksi (data berubah setelah halaman dibuka): tampilkan
+// pesan dan hentikan aksi. Tidak ada yang disimpan dan tidak ada riwayat yang dicatat.
+function tolak_bila_bukan_pic(array $hasil, array $proyek, string $judul = ''): void
+{
+    $pesan = [
+        'bukan_pic' => 'Anda tidak lagi tercatat sebagai PIC proyek ' . $proyek['kode'] . ' (atau akun Anda tidak aktif). Perubahan tidak disimpan.',
+        'sudah_keluar' => 'Barang proyek ' . $proyek['kode'] . ' sudah mulai tercatat keluar, jadi kebutuhan tidak bisa diubah oleh PIC. Koordinasikan perubahan dengan Petugas Inventaris.',
+        'terkunci_pic' => pesan_kebutuhan_terkunci_pic($judul !== '' ? $judul : 'ini'),
+    ];
+    if (isset($pesan[$hasil['status'] ?? ''])) {
+        flash('error', $pesan[$hasil['status']]);
+        muat_ulang();
+    }
+}
+
 // Daftar tim untuk tampilan: PIC (dari proyek.pic_id, baris dengan id 0 karena tidak ada di anggota_proyek) lalu kru.
 // Bentuk baris sama dengan data session lama: id, proyek_id, pengguna_id, peran, pengguna.
 function anggota_proyek(int $proyek_id): array

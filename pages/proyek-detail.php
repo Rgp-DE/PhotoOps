@@ -101,7 +101,8 @@ if (is_post()) {
     }
 
     if ($aksi === 'simpan_kebutuhan') {
-        wajib_boleh('kebutuhan.kelola');
+        // FIX-07: Super Admin/Petugas Inventaris (hak global) atau PIC proyek ini (hak kontekstual, dicek ulang di dalam transaksi).
+        $pic_id = wajib_kelola_kebutuhan($proyek) === 'pic' ? (int) $pengguna['id'] : null;
         wajib_proyek_aktif($proyek);
         wajib_persiapan_terbuka($proyek);
         $id = preg_match('/^\d{1,9}$/', input('id')) ? (int) input('id') : 0;
@@ -110,6 +111,10 @@ if (is_post()) {
             $lama_k = cari_kebutuhan($id);
             if (!$lama_k || $lama_k['proyek_id'] !== $pid) {
                 flash('error', 'Kebutuhan tidak ditemukan di proyek ini.');
+                muat_ulang();
+            }
+            if ($pic_id !== null && kebutuhan_terkunci_pic($lama_k)) {
+                flash('error', pesan_kebutuhan_terkunci_pic(judul_kebutuhan($lama_k)));
                 muat_ulang();
             }
         }
@@ -122,7 +127,8 @@ if (is_post()) {
         }
         $isi = ['acuan' => $data['acuan'], 'kategori_id' => (int) $data['kategori_id'], 'jumlah' => (int) $data['jumlah']];
         // Disimpan di PostgreSQL; aturan alokasi aktif dicek ulang di dalam kunci proyek (bisa berubah dari browser lain).
-        $hasil = simpan_kebutuhan($pid, $id, $isi);
+        $hasil = simpan_kebutuhan($pid, $id, $isi, $pic_id);
+        tolak_bila_bukan_pic($hasil, $proyek, $lama_k ? judul_kebutuhan($lama_k) : '');
         tolak_bila_persiapan_terkunci($hasil, $proyek);
         if ($hasil['status'] === 'kategori_tidak_ada') {
             simpan_form('dialog-kebutuhan', $data, ['kategori_id' => 'Pilih kategori.']);
@@ -141,12 +147,16 @@ if (is_post()) {
     }
 
     if ($aksi === 'hapus_kebutuhan') {
-        wajib_boleh('kebutuhan.kelola');
+        $pic_id = wajib_kelola_kebutuhan($proyek) === 'pic' ? (int) $pengguna['id'] : null;
         wajib_proyek_aktif($proyek);
         wajib_persiapan_terbuka($proyek);
         $k = cari_kebutuhan(input('id'));
         if (!$k || $k['proyek_id'] !== $pid) {
             flash('error', 'Kebutuhan tidak ditemukan di proyek ini.');
+            muat_ulang();
+        }
+        if ($pic_id !== null && kebutuhan_terkunci_pic($k)) {
+            flash('error', pesan_kebutuhan_terkunci_pic(judul_kebutuhan($k)));
             muat_ulang();
         }
         if (pemenuhan_kebutuhan($k)['terisi'] > 0) {
@@ -158,8 +168,13 @@ if (is_post()) {
             flash('error', 'Kebutuhan ' . judul_kebutuhan($k) . ' punya riwayat serah terima, jadi tidak bisa dihapus.');
             muat_ulang();
         }
-        $hasil = hapus_kebutuhan($pid, $k['id']);
+        $hasil = hapus_kebutuhan($pid, $k['id'], $pic_id);
+        tolak_bila_bukan_pic($hasil, $proyek);
         tolak_bila_persiapan_terkunci($hasil, $proyek);
+        if ($pic_id !== null && in_array($hasil['status'], ['masih_alokasi', 'punya_serah'], true)) {
+            flash('error', pesan_kebutuhan_terkunci_pic(judul_kebutuhan($k)));
+            muat_ulang();
+        }
         if ($hasil['status'] === 'ok') {
             flash('sukses', 'Kebutuhan ' . judul_kebutuhan($k) . ' dihapus.');
         } elseif ($hasil['status'] === 'masih_alokasi') {
@@ -175,12 +190,14 @@ if (is_post()) {
     }
 
     if ($aksi === 'isi_preset') {
-        wajib_boleh('kebutuhan.kelola');
+        $pic_id = wajib_kelola_kebutuhan($proyek) === 'pic' ? (int) $pengguna['id'] : null;
         wajib_proyek_aktif($proyek);
         wajib_persiapan_terbuka($proyek);
         // Item preset DISALIN menjadi kebutuhan proyek dalam satu transaksi PostgreSQL (preset dan kebutuhan tidak saling merujuk).
-        $preset = cari_preset(input('preset_id'));
-        $hasil = $preset ? isi_kebutuhan_dari_preset($pid, $preset['id']) : ['status' => 'preset_tidak_ada'];
+        // PIC hanya memakai preset (membaca); kelola master preset tetap lewat halaman Preset (preset.kelola, Super Admin/Petugas).
+        $preset = preg_match('/^\d{1,9}$/', input('preset_id')) ? cari_preset(input('preset_id')) : null;
+        $hasil = $preset ? isi_kebutuhan_dari_preset($pid, $preset['id'], $pic_id) : ['status' => 'preset_tidak_ada'];
+        tolak_bila_bukan_pic($hasil, $proyek);
         tolak_bila_persiapan_terkunci($hasil, $proyek);
         if ($hasil['status'] === 'preset_tidak_ada') {
             simpan_form('dialog-isi-preset', [], ['preset_id' => 'Pilih preset.']);
@@ -475,6 +492,11 @@ $kebutuhan = kebutuhan_proyek($pid);
 $persiapan = persiapan_proyek($proyek);
 $nilai_persiapan = penilaian_persiapan($proyek);
 $ubah_kebutuhan = $bisa_ubah && !$nilai_persiapan['terkunci'];
+// FIX-07: pengelola kebutuhan proyek ini ('petugas' | 'pic' | ''). PIC hanya mengelola kebutuhan sebelum ada barang proyek yang
+// tercatat keluar; alokasi, persiapan, serah terima, dan kehilangan tetap memakai hak global masing-masing.
+$pengelola_k = pengelola_kebutuhan($proyek);
+$pic_proyek = $pengelola_k === 'pic';
+$kelola_k = $pengelola_k !== '' && $ubah_kebutuhan && !($pic_proyek && $nilai_persiapan['syarat']['sudah_keluar'] > 0);
 $pemenuhan_total = ['terisi' => 0, 'jumlah' => 0, 'dikonfirmasi' => 0, 'diperiksa' => 0];
 foreach ($kebutuhan as $k) {
     $p = pemenuhan_kebutuhan($k);
@@ -501,6 +523,7 @@ require ROOT . '/includes/layout_head.php';
 <span><?= ikon('map-pin', 16) ?><?= e($proyek['lokasi']) ?></span>
 <span><?= ikon('calendar-days', 16) ?><?= e(rentang_tgl($proyek['mulai'], $proyek['selesai'])) ?></span>
 <?= badge($proyek['status']) ?>
+<?= $pic_proyek ? '<span class="badge badge-tinta" data-penanda-pic>PIC Proyek</span>' : '' ?>
 </div>
 </div>
 <?php if (boleh('proyek.kelola')): ?>
@@ -585,9 +608,13 @@ require ROOT . '/includes/layout_head.php';
 <div class="kartu-kepala">
 <div>
 <h2>Kebutuhan &amp; alokasi</h2>
+<?php if ($pic_proyek): ?>
+<p data-keterangan-pic>Tentukan kebutuhan perlengkapan proyek. Pemenuhan dan alokasi barang dikelola oleh Petugas Inventaris.</p>
+<?php else: ?>
 <p>Super Admin atau Petugas Inventaris menentukan kebutuhan, lalu memenuhinya dari studio, rental, atau barang milik kru.</p>
+<?php endif; ?>
 </div>
-<?php if (boleh('kebutuhan.kelola') && $ubah_kebutuhan): ?>
+<?php if ($kelola_k): ?>
 <div class="kepala-aksi">
 <?= tombol_modal('dialog-isi-preset', 'Isi dari preset', [], 'layers', 'btn btn-sekunder btn-kecil') ?>
 <?= tombol_modal('dialog-kebutuhan', 'Tambah kebutuhan', ['_judul' => 'Tambah kebutuhan'], 'plus', 'btn btn-kecil') ?>
@@ -595,10 +622,12 @@ require ROOT . '/includes/layout_head.php';
 <?php endif; ?>
 </div>
 <?php if ($nilai_persiapan['terkunci']): ?>
-<div class="pemberitahuan pemberitahuan-info pemberitahuan-kartu" role="status" data-kunci-persiapan><?= ikon('info') ?><span>Persiapan sudah dikonfirmasi selesai oleh <?= e(nama_pengguna($nilai_persiapan['dikonfirmasi_oleh'])) ?>, jadi kebutuhan dan alokasi dikunci. <?= $nilai_persiapan['boleh_buka'] ? 'Buka ulang persiapan di tab Persiapan jika memang perlu diubah.' : 'Barang sudah mulai keluar, sehingga konfirmasi tidak bisa dibuka ulang.' ?></span></div>
+<div class="pemberitahuan pemberitahuan-info pemberitahuan-kartu" role="status" data-kunci-persiapan><?= ikon('info') ?><span>Persiapan sudah dikonfirmasi selesai oleh <?= e(nama_pengguna($nilai_persiapan['dikonfirmasi_oleh'])) ?>, jadi kebutuhan dan alokasi dikunci. <?= !$nilai_persiapan['boleh_buka'] ? 'Barang sudah mulai keluar, sehingga konfirmasi tidak bisa dibuka ulang.' : ($pic_proyek ? 'Hubungi Petugas Inventaris jika kebutuhan perlu diubah.' : 'Buka ulang persiapan di tab Persiapan jika memang perlu diubah.') ?></span></div>
+<?php elseif ($pic_proyek && $bisa_ubah && !$kelola_k): ?>
+<div class="pemberitahuan pemberitahuan-info pemberitahuan-kartu" role="status" data-kunci-pic><?= ikon('info') ?><span>Barang proyek ini sudah mulai tercatat keluar, jadi kebutuhan tidak bisa diubah oleh PIC. Koordinasikan perubahan dengan Petugas Inventaris.</span></div>
 <?php endif; ?>
 <?php if (!$kebutuhan): ?>
-<?= kosong('Belum ada kebutuhan', boleh('kebutuhan.kelola') ? 'Tambahkan kebutuhan satu per satu atau isi cepat dari preset.' : 'Kebutuhan barang akan diisi oleh Super Admin atau Petugas Inventaris.') ?>
+<?= kosong('Belum ada kebutuhan', $pengelola_k !== '' ? 'Tambahkan kebutuhan satu per satu atau isi cepat dari preset.' : 'Kebutuhan barang akan diisi oleh Super Admin atau Petugas Inventaris.') ?>
 <?php else: ?>
 <div class="kebutuhan-daftar">
 <?php foreach ($kebutuhan as $k): ?>
@@ -609,6 +638,9 @@ require ROOT . '/includes/layout_head.php';
 <h3><?= e(judul_kebutuhan($k)) ?></h3>
 <p class="daftar-sub"><?= e(keterangan_kebutuhan($k)) ?></p>
 <p class="daftar-sub" data-pemenuhan><?= e(rincian_pemenuhan($p)) ?></p>
+<?php if ($kelola_k && $pic_proyek && kebutuhan_terkunci_pic($k)): ?>
+<p class="daftar-sub teks-kuning" data-catatan-pic>Sudah dialokasikan. Koordinasikan perubahan dengan Petugas Inventaris.</p>
+<?php endif; ?>
 </div>
 <?= badge($p['status'], $p['terisi'] . '/' . $p['jumlah'] . ' · ' . $p['status']) ?>
 <?= $p['pergerakan'] !== '' ? badge($p['pergerakan']) : '' ?>
@@ -617,7 +649,7 @@ require ROOT . '/includes/layout_head.php';
 <?php if (boleh('alokasi.kelola') && $ubah_kebutuhan && $p['terisi'] < $p['jumlah']): ?>
 <?= tombol_modal('dialog-alokasi-' . $k['id'], 'Alokasikan', [], 'plus', 'btn btn-kecil') ?>
 <?php endif; ?>
-<?php if (boleh('kebutuhan.kelola') && $ubah_kebutuhan): ?>
+<?php if ($kelola_k && (!$pic_proyek || !kebutuhan_terkunci_pic($k))): ?>
 <?= tombol_ikon_modal('dialog-kebutuhan', 'Ubah ' . judul_kebutuhan($k), ['id' => $k['id'], 'kategori_id' => $k['kategori_id'], 'jumlah' => $k['jumlah'], 'acuan' => $k['acuan'], '_judul' => 'Ubah kebutuhan'], 'pencil') ?>
 <?= tombol_konfirmasi(['label' => 'Hapus ' . judul_kebutuhan($k), 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_kebutuhan', 'id' => $k['id'], 'judul' => 'Hapus kebutuhan?', 'pesan' => judul_kebutuhan($k) . ' (' . keterangan_kebutuhan($k) . ', ' . $k['jumlah'] . ' unit) akan dihapus dari proyek ini.', 'tombol' => 'Hapus']) ?>
 <?php endif; ?>
@@ -908,7 +940,7 @@ if (boleh('proyek.kelola')) {
 if (boleh('anggota.kelola') && $bisa_ubah) {
     require ROOT . '/partials/modal_anggota.php';
 }
-if (boleh('kebutuhan.kelola') && $ubah_kebutuhan) {
+if ($kelola_k) {
     require ROOT . '/partials/modal_kebutuhan.php';
 }
 if (boleh('persiapan.kelola') && $bisa_ubah && $tab === 'persiapan') {

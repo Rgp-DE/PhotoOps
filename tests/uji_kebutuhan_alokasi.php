@@ -612,8 +612,10 @@ cek('K12 tidak ada perubahan sebagian: kebutuhan dan alokasi proyek uji sama per
 
 echo "\n== K14 Hak akses dan CSRF\n";
 $sebelum = $foto();
-$h = tambah_kebutuhan('rizky', $pA, 'UJI3C Oleh Kru', 1, 1, RIZKY);
-cek('K14a User/Kru (PIC proyek) menambah kebutuhan lewat POST langsung ditolak', $h['id'] === 0 && str_contains($h['pesan'], 'tidak memiliki izin'), $h['pesan']);
+// FIX-07: PIC proyek kini boleh mengelola kebutuhan proyeknya sendiri (diuji di uji_pic_proyek); yang tetap ditolak adalah
+// User/Kru biasa (kru proyek ini, bukan PIC).
+$h = tambah_kebutuhan('nina', $pA, 'UJI3C Oleh Kru', 1, 1, NINA);
+cek('K14a User/Kru biasa (kru proyek, bukan PIC) menambah kebutuhan lewat POST langsung ditolak', $h['id'] === 0 && str_contains($h['pesan'], 'tidak memiliki izin'), $h['pesan']);
 $h = alokasikan('rizky', $pA, $kA2, ['perlengkapan_id' => (string) $U2], RIZKY);
 cek('K14b User/Kru menambah alokasi lewat POST langsung ditolak', alokasi_db($kA2) === [] && str_contains($h['pesan'], 'tidak memiliki izin'), $h['pesan']);
 $h = aksi_alokasi('rizky', $pA, $aStudio, 'hapus_alokasi', RIZKY);
