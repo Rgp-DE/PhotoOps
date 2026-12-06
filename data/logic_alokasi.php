@@ -141,6 +141,31 @@ function alokasi_punya_serah_db(int $alokasi_id): bool
     return (bool) sql_satu('SELECT 1 FROM detail_transaksi WHERE alokasi_id = :id LIMIT 1', ['id' => $alokasi_id]);
 }
 
+// FIX-07: aksi kebutuhan oleh PIC ($pic_id = id akun PIC; null = Super Admin/Petugas Inventaris, tanpa pemeriksaan ini).
+// Dipanggil di dalam transaksi SETELAH kunci_proyek(). Penggantian PIC (ubah_proyek) juga mengunci baris proyek lebih dulu,
+// jadi pic_id yang dibaca di sini tidak bisa berubah sampai COMMIT; akun dikunci FOR SHARE (kunci_pengguna_kru) agar tidak
+// dinonaktifkan/diubah perannya di tengah aksi. Urutan kunci tetap: proyek -> pengguna.
+// Hasil: '' bila boleh; 'bukan_pic' (bukan lagi PIC proyek ini / akun tidak aktif); 'sudah_keluar' (ada barang proyek yang
+// sudah tercatat di serah terima: perubahan kebutuhan oleh PIC ditutup setelah checkout, termasuk data lama tanpa konfirmasi).
+function tolak_pic_db(array $proyek, ?int $pic_id): string
+{
+    if ($pic_id === null) {
+        return '';
+    }
+    if ((int) $proyek['pic_id'] !== $pic_id || kunci_pengguna_kru($pic_id) === null) {
+        return 'bukan_pic';
+    }
+    $keluar = sql_satu('SELECT 1 FROM detail_transaksi d JOIN alokasi_barang a ON a.id = d.alokasi_id JOIN kebutuhan_proyek k ON k.id = a.kebutuhan_id
+                        WHERE k.proyek_id = :p LIMIT 1', ['p' => (int) $proyek['id']]);
+    return $keluar ? 'sudah_keluar' : '';
+}
+
+// Penanda di keterangan riwayat bahwa perubahan kebutuhan dilakukan PIC proyek (pelakunya tetap pengguna_id dari session).
+function oleh_pic(?int $pic_id): string
+{
+    return $pic_id === null ? '' : ' oleh PIC proyek';
+}
+
 // ---------------------------------------------------------------------------------------------
 // Kebutuhan
 // ---------------------------------------------------------------------------------------------
@@ -165,14 +190,20 @@ function keterangan_kebutuhan(array $k): string
 // Tambah ($id = 0) atau ubah kebutuhan. Aturan yang sudah divalidasi di form dicek ulang di dalam kunci proyek.
 // $isi: acuan, kategori_id, jumlah. Kolom nama (NOT NULL) tidak diambil dari client: diisi server dari model acuan, atau nama
 // kategori bila Model bebas. Saat ubah, nama lama (termasuk nama historis) dipertahankan selama model dan kategori tidak berubah.
-// Hasil: ['status' => ok | proyek_tutup | tidak_ada | kategori_tidak_ada | kategori_terkunci | kurang_dari_terisi,
-//         'nama' => ..., 'terisi' => ..., 'lama' => ...].
-function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
+// FIX-07: $pic_id diisi bila pelakunya PIC proyek (bukan Super Admin/Petugas Inventaris): hak PIC diperiksa ulang di dalam kunci
+// proyek (tolak_pic_db), dan kebutuhan yang sudah punya alokasi aktif atau riwayat serah terima tidak bisa diubah PIC.
+// Hasil: ['status' => ok | proyek_tutup | persiapan_terkunci | bukan_pic | sudah_keluar | tidak_ada | kategori_tidak_ada
+//         | kategori_terkunci | kurang_dari_terisi | terkunci_pic, 'nama' => ..., 'terisi' => ..., 'lama' => ...].
+function simpan_kebutuhan(int $proyek_id, int $id, array $isi, ?int $pic_id = null): array
 {
-    $hasil = sql_transaksi(function () use ($proyek_id, $id, $isi) {
+    $hasil = sql_transaksi(function () use ($proyek_id, $id, $isi, $pic_id) {
         $proyek = kunci_proyek($proyek_id);
         if (!$proyek || !proyek_aktif($proyek)) {
             return ['status' => 'proyek_tutup'];
+        }
+        $tolak = tolak_pic_db($proyek, $pic_id);
+        if ($tolak !== '') {
+            return ['status' => $tolak];
         }
         if (persiapan_dikonfirmasi_db($proyek_id)) {
             return ['status' => 'persiapan_terkunci'];
@@ -186,7 +217,7 @@ function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
         if (!$id) {
             sql_jalankan('INSERT INTO kebutuhan_proyek (proyek_id, nama, acuan, kategori_id, jumlah)
                           VALUES (:proyek_id, :nama, :acuan, :kategori_id, :jumlah)', $param + ['proyek_id' => $proyek_id]);
-            catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $param['nama'] . ' × ' . $param['jumlah'] . ' ditambahkan');
+            catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $param['nama'] . ' × ' . $param['jumlah'] . ' ditambahkan' . oleh_pic($pic_id));
             return ['status' => 'ok', 'nama' => $param['nama']];
         }
         $lama = sql_satu('SELECT nama, acuan, kategori_id, jumlah FROM kebutuhan_proyek WHERE id = :id AND proyek_id = :proyek_id FOR UPDATE',
@@ -195,6 +226,9 @@ function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
             return ['status' => 'tidak_ada'];
         }
         $terisi = terisi_kebutuhan_db($id);
+        if ($pic_id !== null && ($terisi > 0 || kebutuhan_punya_serah_db($id))) {
+            return ['status' => 'terkunci_pic', 'terisi' => $terisi];
+        }
         if ((int) $lama['kategori_id'] !== $isi['kategori_id'] && ($terisi > 0 || kebutuhan_punya_serah_db($id))) {
             return ['status' => 'kategori_terkunci', 'terisi' => $terisi];
         }
@@ -206,7 +240,7 @@ function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
         }
         sql_jalankan('UPDATE kebutuhan_proyek SET nama = :nama, acuan = :acuan, kategori_id = :kategori_id, jumlah = :jumlah WHERE id = :id',
             $param + ['id' => $id]);
-        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $param['nama'] . ' diperbarui', (string) $lama['jumlah'], (string) $param['jumlah']);
+        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $param['nama'] . ' diperbarui' . oleh_pic($pic_id), (string) $lama['jumlah'], (string) $param['jumlah']);
         return ['status' => 'ok', 'nama' => $param['nama'], 'lama' => $lama];
     });
     if ($hasil['status'] === 'ok') {
@@ -216,13 +250,19 @@ function simpan_kebutuhan(int $proyek_id, int $id, array $isi): array
 }
 
 // Hapus kebutuhan yang tidak punya alokasi aktif dan tidak pernah diserahterimakan. Alokasi yang sudah Dibatalkan ikut
-// terhapus (ON DELETE CASCADE). Hasil: ['status' => ok | proyek_tutup | tidak_ada | masih_alokasi | punya_serah, 'alokasi_ids' => [...]].
-function hapus_kebutuhan(int $proyek_id, int $id): array
+// terhapus (ON DELETE CASCADE). $pic_id: lihat simpan_kebutuhan() (aturan hapus PIC sama: tanpa alokasi aktif dan serah terima).
+// Hasil: ['status' => ok | proyek_tutup | persiapan_terkunci | bukan_pic | sudah_keluar | tidak_ada | masih_alokasi | punya_serah,
+//         'alokasi_ids' => [...]].
+function hapus_kebutuhan(int $proyek_id, int $id, ?int $pic_id = null): array
 {
-    $hasil = sql_transaksi(function () use ($proyek_id, $id) {
+    $hasil = sql_transaksi(function () use ($proyek_id, $id, $pic_id) {
         $proyek = kunci_proyek($proyek_id);
         if (!$proyek || !proyek_aktif($proyek)) {
             return ['status' => 'proyek_tutup'];
+        }
+        $tolak = tolak_pic_db($proyek, $pic_id);
+        if ($tolak !== '') {
+            return ['status' => $tolak];
         }
         if (persiapan_dikonfirmasi_db($proyek_id)) {
             return ['status' => 'persiapan_terkunci'];
@@ -239,7 +279,7 @@ function hapus_kebutuhan(int $proyek_id, int $id): array
         }
         $ids = array_map('intval', array_column(sql_semua('SELECT id FROM alokasi_barang WHERE kebutuhan_id = :id', ['id' => $id]), 'id'));
         sql_jalankan('DELETE FROM kebutuhan_proyek WHERE id = :id', ['id' => $id]);
-        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $k['nama'] . ' dihapus');
+        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $k['nama'] . ' dihapus' . oleh_pic($pic_id));
         return ['status' => 'ok', 'alokasi_ids' => $ids];
     });
     if ($hasil['status'] === 'ok') {
@@ -249,14 +289,19 @@ function hapus_kebutuhan(int $proyek_id, int $id): array
 }
 
 // Isi kebutuhan dari preset: item preset DISALIN (nama, kategori, jumlah); model yang sudah ada (nama/acuan sama) dilewati.
-// Baris preset dikunci FOR SHARE agar tidak terhapus di tengah proses.
-// Hasil: ['status' => ok | proyek_tutup | preset_tidak_ada, 'tambah' => n, 'lewat' => n, 'preset' => nama].
-function isi_kebutuhan_dari_preset(int $proyek_id, int $preset_id): array
+// Baris preset dikunci FOR SHARE agar tidak terhapus di tengah proses. Preset hanya DIBACA (PIC tidak mengubah master preset).
+// $pic_id: lihat simpan_kebutuhan(). Kebutuhan hasil preset tidak dialokasikan otomatis (alokasi tetap tugas Petugas Inventaris).
+// Hasil: ['status' => ok | proyek_tutup | persiapan_terkunci | bukan_pic | sudah_keluar | preset_tidak_ada, 'tambah' => n, 'lewat' => n, 'preset' => nama].
+function isi_kebutuhan_dari_preset(int $proyek_id, int $preset_id, ?int $pic_id = null): array
 {
-    $hasil = sql_transaksi(function () use ($proyek_id, $preset_id) {
+    $hasil = sql_transaksi(function () use ($proyek_id, $preset_id, $pic_id) {
         $proyek = kunci_proyek($proyek_id);
         if (!$proyek || !proyek_aktif($proyek)) {
             return ['status' => 'proyek_tutup'];
+        }
+        $tolak = tolak_pic_db($proyek, $pic_id);
+        if ($tolak !== '') {
+            return ['status' => $tolak];
         }
         if (persiapan_dikonfirmasi_db($proyek_id)) {
             return ['status' => 'persiapan_terkunci'];
@@ -284,7 +329,7 @@ function isi_kebutuhan_dari_preset(int $proyek_id, int $preset_id): array
             $sudah[$kunci] = true;
             $tambah++;
         }
-        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $tambah . ' kebutuhan ditambahkan dari preset ' . $preset['nama']);
+        catat_riwayat_proyek('Kebutuhan', $proyek['kode'], $tambah . ' kebutuhan ditambahkan dari preset ' . $preset['nama'] . oleh_pic($pic_id));
         return ['status' => 'ok', 'tambah' => $tambah, 'lewat' => $lewat, 'preset' => $preset['nama']];
     });
     if ($hasil['status'] === 'ok') {

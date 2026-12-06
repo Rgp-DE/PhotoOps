@@ -285,5 +285,7 @@ function pesan_persiapan_terkunci(array $proyek, ?array $rekam = null): string
 {
     $rekam = $rekam ?? rekam_persiapan((int) $proyek['id']);
     return 'Persiapan ' . $proyek['kode'] . ' sudah dikonfirmasi selesai' . (!empty($rekam['dikonfirmasi_pada']) ? ' oleh ' . nama_pengguna($rekam['dikonfirmasi_oleh'])
-        . ' pada ' . tgl($rekam['dikonfirmasi_pada'], 'lengkap') : '') . '. Kebutuhan, alokasi, dan checklist dikunci selama konfirmasi berlaku. Buka ulang persiapan di tab Persiapan jika memang perlu diubah.';
+        . ' pada ' . tgl($rekam['dikonfirmasi_pada'], 'lengkap') : '') . '. Kebutuhan, alokasi, dan checklist dikunci selama konfirmasi berlaku. '
+        // FIX-07: PIC proyek tidak bisa membuka ulang persiapan; arahannya menghubungi Petugas Inventaris.
+        . (boleh('persiapan.kelola') ? 'Buka ulang persiapan di tab Persiapan jika memang perlu diubah.' : 'Hubungi Petugas Inventaris jika kebutuhan perlu diubah.');
 }
