@@ -7,7 +7,7 @@ defined('ROOT') || exit;
 // Perlengkapan yang sebelumnya memakai tanggal nyata, agar urutan di halaman Riwayat memakai satu acuan waktu.
 
 // Penulis log tunggal untuk semua aksi (Proyek, Tim, Preset, Kebutuhan, Alokasi, Rental, Barang Keluar, Pengembalian,
-// Persiapan, Insiden, Pengguna, Perlengkapan).
+// Persiapan, Insiden, Pengguna, Perlengkapan, Recheck Lapangan).
 function catat_riwayat_proyek(string $aksi, string $objek, string $keterangan, string $lama = '', string $baru = ''): void
 {
     sql_jalankan('INSERT INTO riwayat_aktivitas (waktu, pengguna_id, aksi, objek, keterangan, lama, baru)
@@ -67,6 +67,7 @@ function ikon_aksi(string $aksi): string
         'Preset' => 'layers',
         'Perlengkapan' => 'camera',
         'Pengguna' => 'user',
+        'Recheck Lapangan' => 'list-checks',
     ];
     return $peta[$aksi] ?? 'info';
 }

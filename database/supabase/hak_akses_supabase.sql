@@ -23,6 +23,8 @@ GRANT SELECT, UPDATE ON photoops.kategori_perlengkapan TO :"app_role";
 
 -- Histori serah terima dan log aktivitas: hanya boleh ditambah, tidak boleh diubah atau dihapus.
 GRANT SELECT, INSERT ON photoops.transaksi_barang, photoops.detail_transaksi, photoops.riwayat_aktivitas TO :"app_role";
+-- FIX-08: hasil recheck lapangan final (kepala dan rincian) juga hanya ditambah.
+GRANT SELECT, INSERT ON photoops.recheck_lapangan, photoops.detail_recheck_lapangan TO :"app_role";
 
 GRANT SELECT ON photoops.v_saldo_alokasi TO :"app_role";
 -- View dijalankan dengan hak pemanggil (bukan pemilik), jadi tidak bisa dipakai melewati hak tabel di bawahnya.

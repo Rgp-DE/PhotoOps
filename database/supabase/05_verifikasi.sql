@@ -3,6 +3,8 @@
 -- Setiap pemeriksaan dicetak OK/GAGAL; bila ada yang GAGAL, skrip berakhir dengan error (exit code bukan 0).
 -- Angka acuan sama dengan database lokal (32 FK, 14 UNIQUE, 29 CHECK, 17 sequence, 34 index) ditambah tabel sesi_php.
 -- FIX-06 (migrasi 006): +1 FK (laporan_insiden.diselesaikan_oleh), +2 CHECK (laporan_insiden.hasil, ck_insiden_kehilangan).
+-- FIX-08 (migrasi 007): +2 tabel (recheck_lapangan, detail_recheck_lapangan), +2 sequence identity, +4 FK, +2 UNIQUE, +3 CHECK,
+-- +5 index (2 PK, 2 UNIQUE, idx_detail_recheck_alokasi). CHECK aksi riwayat diganti (jumlah tetap).
 
 \set ON_ERROR_STOP on
 \if :{?app_role}
@@ -39,18 +41,18 @@ BEGIN
             SELECT a.grantee FROM objek o, aclexplode(o.relacl) a
         )
         SELECT * FROM (VALUES
-            ('15 tabel (14 bisnis + sesi_php)', (SELECT COUNT(*) FROM objek WHERE relkind = 'r') = 15,
+            ('17 tabel (16 bisnis + sesi_php)', (SELECT COUNT(*) FROM objek WHERE relkind = 'r') = 17,
                 (SELECT string_agg(relname, ', ' ORDER BY relname) FROM objek WHERE relkind = 'r')),
             ('view v_saldo_alokasi, security_invoker', EXISTS (SELECT 1 FROM objek WHERE relname = 'v_saldo_alokasi' AND relkind = 'v'
                 AND 'security_invoker=true' = ANY (reloptions)), ''),
-            ('17 sequence (3 kode dokumen + 14 identity)', (SELECT COUNT(*) FROM objek WHERE relkind = 'S') = 17
+            ('19 sequence (3 kode dokumen + 16 identity)', (SELECT COUNT(*) FROM objek WHERE relkind = 'S') = 19
                 AND (SELECT COUNT(*) FROM objek WHERE relname IN ('seq_kode_proyek', 'seq_kode_transaksi', 'seq_kode_insiden')) = 3,
                 (SELECT COUNT(*) FROM objek WHERE relkind = 'S')::text),
-            ('32 FOREIGN KEY, 14 UNIQUE, 30 CHECK', (SELECT COUNT(*) FROM kendala WHERE contype = 'f') = 32
-                AND (SELECT COUNT(*) FROM kendala WHERE contype = 'u') = 14 AND (SELECT COUNT(*) FROM kendala WHERE contype = 'c') = 30,
+            ('36 FOREIGN KEY, 16 UNIQUE, 33 CHECK', (SELECT COUNT(*) FROM kendala WHERE contype = 'f') = 36
+                AND (SELECT COUNT(*) FROM kendala WHERE contype = 'u') = 16 AND (SELECT COUNT(*) FROM kendala WHERE contype = 'c') = 33,
                 format('FK %s, UNIQUE %s, CHECK %s', (SELECT COUNT(*) FROM kendala WHERE contype = 'f'),
                     (SELECT COUNT(*) FROM kendala WHERE contype = 'u'), (SELECT COUNT(*) FROM kendala WHERE contype = 'c'))),
-            ('36 index', (SELECT COUNT(*) FROM objek WHERE relkind = 'i') = 36, (SELECT COUNT(*) FROM objek WHERE relkind = 'i')::text),
+            ('41 index', (SELECT COUNT(*) FROM objek WHERE relkind = 'i') = 41, (SELECT COUNT(*) FROM objek WHERE relkind = 'i')::text),
             -- RLS tanpa policy membuat role aplikasi (bukan pemilik tabel) melihat 0 baris; event trigger auto-RLS di
             -- Supabase hanya untuk schema public, tetapi tetap dipastikan di sini.
             ('RLS tidak aktif di tabel photoops', NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -96,7 +98,25 @@ BEGIN
                 LEFT JOIN photoops.alokasi_barang a ON a.id = d.alokasi_id
                 LEFT JOIN photoops.kebutuhan_proyek k ON k.id = a.kebutuhan_id
                 WHERE i.jenis = 'Hilang' AND (tb.jenis IS DISTINCT FROM 'Keluar' OR a.sumber IS DISTINCT FROM 'Studio'
-                    OR a.perlengkapan_id IS DISTINCT FROM i.perlengkapan_id OR i.proyek_id IS DISTINCT FROM k.proyek_id)), '')
+                    OR a.perlengkapan_id IS DISTINCT FROM i.perlengkapan_id OR i.proyek_id IS DISTINCT FROM k.proyek_id)), ''),
+            -- FIX-08 (migrasi 007).
+            ('migrasi 007: tabel recheck, aksi riwayat Recheck Lapangan', to_regclass('photoops.recheck_lapangan') IS NOT NULL
+                AND to_regclass('photoops.detail_recheck_lapangan') IS NOT NULL AND to_regclass('photoops.idx_detail_recheck_alokasi') IS NOT NULL
+                AND (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'riwayat_aktivitas_aksi_check'
+                     AND conrelid = 'photoops.riwayat_aktivitas'::regclass) LIKE '%Recheck Lapangan%', ''),
+            ('recheck hanya ditambah (SELECT, INSERT; tanpa UPDATE/DELETE)',
+                has_table_privilege(app, 'photoops.recheck_lapangan', 'SELECT') AND has_table_privilege(app, 'photoops.recheck_lapangan', 'INSERT')
+                AND has_table_privilege(app, 'photoops.detail_recheck_lapangan', 'SELECT') AND has_table_privilege(app, 'photoops.detail_recheck_lapangan', 'INSERT')
+                AND NOT has_table_privilege(app, 'photoops.recheck_lapangan', 'UPDATE') AND NOT has_table_privilege(app, 'photoops.recheck_lapangan', 'DELETE')
+                AND NOT has_table_privilege(app, 'photoops.detail_recheck_lapangan', 'UPDATE') AND NOT has_table_privilege(app, 'photoops.detail_recheck_lapangan', 'DELETE'), ''),
+            ('rincian recheck: alokasi milik proyek yang sama, sudah keluar, unit Studio 1', NOT EXISTS (
+                SELECT 1 FROM photoops.detail_recheck_lapangan d
+                JOIN photoops.recheck_lapangan rk ON rk.id = d.recheck_id
+                JOIN photoops.alokasi_barang a ON a.id = d.alokasi_id
+                JOIN photoops.kebutuhan_proyek k ON k.id = a.kebutuhan_id
+                WHERE k.proyek_id <> rk.proyek_id OR (a.sumber = 'Studio' AND d.jumlah_diperiksa <> 1)
+                   OR NOT EXISTS (SELECT 1 FROM photoops.v_saldo_alokasi v WHERE v.alokasi_id = d.alokasi_id
+                                  AND v.jumlah_keluar >= d.jumlah_diperiksa)), '')
         ) AS t(cek, ok, info)
     LOOP
         RAISE NOTICE '%  %', CASE WHEN r.ok THEN 'OK   ' ELSE 'GAGAL' END,

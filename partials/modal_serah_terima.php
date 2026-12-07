@@ -86,6 +86,8 @@ if ($a['sumber'] === 'Studio') {
 <?= dialog_buka($id_dialog, 'Pengembalian · ' . $kp['kode'], $kp['nama'] . ' · ' . $kp['status'], 'dialog dialog-lebar') ?>
 <input type="hidden" name="aksi" value="checkin">
 <input type="hidden" name="proyek_id" value="<?= (int) $kp['id'] ?>">
+<?php $status_recheck_m = status_recheck($kp); ?>
+<p class="petunjuk" data-recheck-dialog><?= $status_recheck_m['kode'] === 'selesai' ? e($status_recheck_m['ket']) . '. Hasil recheck hanya informasi; jumlah dan kondisi tetap diperiksa saat barang diterima.' : e($status_recheck_m['kode'] === 'belum' ? 'Belum ada recheck lapangan dari PIC.' : 'Tanpa recheck lapangan.') . ' Pengembalian tetap bisa dicatat.' ?></p>
 <p class="petunjuk">Centang barang yang diterima kembali dari proyek dan periksa kondisinya. Rental dan Milik Kru boleh dikembalikan sebagian; isi jumlah per kondisi. Pencatatan ini hanya menandai barang sudah kembali dari proyek; Rental tetap dikembalikan ke vendor lewat Barang eksternal.</p>
 <?php if (galat('alokasi') !== ''): ?><?= pesan_galat('alokasi') ?><?php endif; ?>
 <ul class="ceklist">
@@ -105,7 +107,7 @@ $judul_k = $a['sumber'] === 'Studio' ? label_unit($baris['unit']) : $a['nama_bar
 <input type="checkbox" name="alokasi[]" value="<?= $aid ?>"<?= $tercentang ? ' checked' : '' ?>>
 <span class="ceklist-kotak" aria-hidden="true"><?= ikon('check', 14) ?></span>
 <span class="daftar-utama">
-<span class="daftar-judul"><?= e($judul_k) ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= e($a['sumber']) ?></span></span>
+<span class="daftar-judul"><?= e($judul_k) ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= e($a['sumber']) ?></span> <?= badge_recheck_alokasi($a) ?></span>
 <span class="daftar-sub">Keluar <?= (int) $baris['jumlah_keluar'] ?> · sudah kembali <?= (int) $baris['jumlah_kembali'] ?> · masih di proyek <?= (int) $baris['jumlah'] ?> unit</span>
 <span class="daftar-sub"><?= e(($trx_asal['kode'] ?? '?') . ' · keluar ' . tgl($baris['keluar'], 'singkat_jam') . ' · jadwal selesai ' . tgl($a['tgl_selesai'], 'singkat')) ?><?= $a['sumber'] === 'Milik Kru' ? ' · milik ' . e(nama_pengguna($a['pemilik_id'])) : ($a['sumber'] === 'Rental' ? ' · vendor ' . e($a['vendor']) : '') ?></span>
 </span>

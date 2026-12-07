@@ -70,7 +70,7 @@ $teks_ins_lama = static function (string $modal): array {
     $id = lama('id');
     lingkup_form('');
     $ins = $id !== '' ? (semua_insiden()[(int) $id] ?? null) : null;
-    return $ins && $ins['jenis'] === 'Hilang' ? teks_dialog_kehilangan($ins) : ['_unit' => '', '_proyek' => '', '_laporan' => '', '_status' => ''];
+    return $ins && $ins['jenis'] === 'Hilang' ? teks_dialog_kehilangan($ins) : ['_unit' => '', '_proyek' => '', '_laporan' => '', '_status' => '', '_recheck' => ''];
 };
 ?>
 <?php if (boleh('kehilangan.selesaikan')): ?>
@@ -82,6 +82,7 @@ $teks_ins_lama = static function (string $modal): array {
 <div><dt>Unit</dt><dd data-isi-teks="_unit"><?= e($t_sel['_unit']) ?></dd></div>
 <div><dt>Proyek</dt><dd data-isi-teks="_proyek"><?= e($t_sel['_proyek']) ?></dd></div>
 <div><dt>Laporan</dt><dd data-isi-teks="_laporan"><?= e($t_sel['_laporan']) ?></dd></div>
+<div><dt>Recheck lapangan</dt><dd data-isi-teks="_recheck"><?= e($t_sel['_recheck']) ?></dd></div>
 </dl>
 <div class="bidang">
 <label for="selesaikan-kehilangan-catatan">Dasar keputusan</label>
@@ -111,6 +112,7 @@ $teks_ins_lama = static function (string $modal): array {
 <div><dt>Proyek</dt><dd data-isi-teks="_proyek"><?= e($t_pul['_proyek']) ?></dd></div>
 <div><dt>Laporan</dt><dd data-isi-teks="_laporan"><?= e($t_pul['_laporan']) ?></dd></div>
 <div><dt>Status</dt><dd data-isi-teks="_status"><?= e($t_pul['_status']) ?></dd></div>
+<div><dt>Recheck lapangan</dt><dd data-isi-teks="_recheck"><?= e($t_pul['_recheck']) ?></dd></div>
 </dl>
 <div class="baris-bidang">
 <div class="bidang">

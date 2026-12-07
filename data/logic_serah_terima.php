@@ -140,6 +140,8 @@ function data_dialog_kehilangan(array $alokasi): array
         '_proyek' => $proyek ? $proyek['kode'] . ' · ' . $proyek['nama'] : '?',
         '_keluar' => $trx ? $trx['kode'] . ' · ' . tgl($trx['waktu'], 'lengkap') . ' · diterima ' . $trx['penerima'] : '?',
         '_pic' => $proyek ? nama_pengguna($proyek['pic_id']) : '?',
+        // FIX-08: konteks recheck lapangan PIC (informasi saja; laporan kehilangan tetap dicatat terpisah oleh petugas).
+        '_recheck' => konteks_recheck_kehilangan((int) $alokasi['id']) ?: 'Unit ini tidak termasuk recheck lapangan (belum ada recheck).',
     ];
 }
 

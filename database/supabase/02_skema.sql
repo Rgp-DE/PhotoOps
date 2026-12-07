@@ -1,4 +1,4 @@
--- PhotoOps × Supabase — langkah 2: 14 tabel bisnis + tabel sesi_php di schema `photoops`, lalu hak akses role aplikasi.
+-- PhotoOps × Supabase — langkah 2: 16 tabel bisnis + tabel sesi_php di schema `photoops`, lalu hak akses role aplikasi.
 -- Jalankan sebagai admin Supabase setelah 01_persiapan.sql, dari folder proyek (memakai \ir):
 --   psql "<koneksi admin>" -v ON_ERROR_STOP=1 -f database/supabase/02_skema.sql
 -- DDL tidak disalin: database/001_schema.sql dipakai apa adanya dengan search_path = photoops, sehingga skema lokal dan
@@ -39,4 +39,4 @@ SET search_path TO photoops;
 \ir ../sesi_php.sql
 \ir hak_akses_supabase.sql
 
-\echo 'Langkah 2 selesai: 15 tabel, 3 sequence kode dokumen, view v_saldo_alokasi, dan hak akses' :app_role 'dibuat di schema photoops.'
+\echo 'Langkah 2 selesai: 17 tabel, 3 sequence kode dokumen, view v_saldo_alokasi, dan hak akses' :app_role 'dibuat di schema photoops.'

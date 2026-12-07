@@ -510,6 +510,90 @@
     }
   }
 
+  // FIX-08 Recheck lapangan: hitung ulang ringkasan (kuantitas fisik), tampilkan catatan wajib bila ada yang tidak ditemukan,
+  // dan aktifkan tombol konfirmasi hanya bila semua barang sudah ditandai dan catatan wajib terisi. Validasi akhir di server.
+  function hitungRecheck(form) {
+    var total = 0;
+    var temu = 0;
+    var tidak = 0;
+    var belum = 0;
+    var barisSelesai = 0;
+    var catatanKurang = 0;
+    var baris = form.querySelectorAll('[data-recheck-baris]');
+    baris.forEach(function (b) {
+      var jumlah = parseInt(b.getAttribute('data-jumlah'), 10) || 0;
+      var ditemukan = null;
+      total += jumlah;
+      if (b.getAttribute('data-studio') === '1') {
+        var pilih = b.querySelector('input[type="radio"]:checked');
+        if (pilih) {
+          ditemukan = pilih.value === 'ada' ? jumlah : 0;
+        }
+      } else {
+        var isian = b.querySelector('input[name^="ditemukan["]');
+        var teks = isian ? isian.value.trim() : '';
+        if (/^\d+$/.test(teks) && parseInt(teks, 10) <= jumlah) {
+          ditemukan = parseInt(teks, 10);
+        }
+        var kurangEl = b.querySelector('[data-recheck-kurang]');
+        if (kurangEl) {
+          kurangEl.textContent = ditemukan === null ? (teks === '' ? '' : 'Isi angka 0 sampai ' + jumlah) : (ditemukan < jumlah ? 'Tidak ditemukan ' + (jumlah - ditemukan) + ' unit' : 'Lengkap');
+          kurangEl.classList.toggle('recheck-lengkap', ditemukan === jumlah);
+        }
+      }
+      var kotakCatatan = b.querySelector('[data-recheck-catatan]');
+      var kurang = ditemukan !== null && ditemukan < jumlah;
+      if (kotakCatatan) {
+        kotakCatatan.hidden = !kurang && !kotakCatatan.querySelector('.galat');
+        var area = kotakCatatan.querySelector('textarea');
+        if (kurang && area && area.value.trim().length < 5) {
+          catatanKurang++;
+        }
+      }
+      b.classList.toggle('recheck-kurang-baris', kurang);
+      if (ditemukan === null) {
+        belum += jumlah;
+      } else {
+        barisSelesai++;
+        temu += ditemukan;
+        tidak += jumlah - ditemukan;
+      }
+    });
+    var angka = { total: total, ditemukan: temu, tidak: tidak, belum: belum };
+    var wadah = form.closest('[data-recheck]') || form;
+    Object.keys(angka).forEach(function (k) {
+      var el = wadah.querySelector('[data-recheck-angka="' + k + '"]');
+      if (el) {
+        el.textContent = angka[k];
+        if (k === 'tidak') {
+          el.classList.toggle('teks-merah', angka[k] > 0);
+        }
+      }
+    });
+    var progres = form.querySelector('[data-recheck-progres]');
+    if (progres) {
+      progres.textContent = barisSelesai + ' dari ' + baris.length + ' barang diperiksa' + (tidak ? ' · ' + tidak + ' unit tidak ditemukan' : '');
+    }
+    var isi = form.querySelector('.recheck-progres .bilah-isi');
+    if (isi && baris.length) {
+      isi.style.width = Math.round(barisSelesai / baris.length * 100) + '%';
+    }
+    var siap = baris.length > 0 && barisSelesai === baris.length && catatanKurang === 0;
+    var tombol = form.querySelector('[data-tombol-recheck]');
+    if (tombol) {
+      tombol.disabled = !siap;
+    }
+    var syarat = form.querySelector('[data-recheck-syarat]');
+    if (syarat) {
+      syarat.textContent = siap ? 'Semua barang sudah ditandai. Periksa kembali sebelum konfirmasi.'
+        : (barisSelesai < baris.length ? (baris.length - barisSelesai) + ' barang belum ditandai.' : '') + (catatanKurang ? ' ' + catatanKurang + ' catatan barang tidak ditemukan belum diisi (minimal 5 karakter).' : '');
+    }
+    var ringkas = form.querySelector('[data-recheck-ringkas-dialog]');
+    if (ringkas) {
+      ringkas.textContent = 'Ditemukan ' + temu + ' dari ' + total + ' unit' + (tidak ? ', tidak ditemukan ' + tidak + ' unit.' : '. Seluruh barang ditemukan.');
+    }
+  }
+
   document.addEventListener('click', function (ev) {
     var buka = ev.target.closest('[data-buka]');
     if (buka) {
@@ -645,6 +729,10 @@
     if (ev.target.hasAttribute('data-cari-anggota')) {
       saringAnggota(ev.target.closest('[data-pilih-anggota]'));
     }
+    var formRecheck = ev.target.closest && ev.target.closest('[data-recheck-form]');
+    if (formRecheck) {
+      hitungRecheck(formRecheck);
+    }
   });
 
   document.addEventListener('change', function (ev) {
@@ -671,6 +759,10 @@
     var persiapan = el.closest('[data-persiapan]');
     if (persiapan) {
       hitungPersiapan(persiapan);
+    }
+    var recheck = el.closest('[data-recheck-form]');
+    if (recheck) {
+      hitungRecheck(recheck);
     }
     var pilihAnggota = el.closest('[data-pilih-anggota]');
     if (pilihAnggota && el.type === 'checkbox') {
@@ -718,6 +810,7 @@
 
   perbaruiSaat(document);
   tujuKelompok();
+  document.querySelectorAll('[data-recheck-form]').forEach(hitungRecheck);
 
   var modalAwal = body.getAttribute('data-modal-awal');
   if (modalAwal) {

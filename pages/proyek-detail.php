@@ -473,6 +473,83 @@ if (is_post()) {
         muat_ulang();
     }
 
+    if ($aksi === 'konfirmasi_recheck') {
+        // FIX-08: recheck lapangan hanya diisi dan dikonfirmasi PIC proyek (akun User/Kru Aktif = proyek.pic_id). Super Admin dan
+        // Petugas hanya melihat hasilnya. Pemeriksa dan waktu diambil dari sesi dan jam server, bukan dari formulir.
+        if (!pic_recheck($proyek)) {
+            flash('error', 'Anda tidak memiliki izin untuk tindakan itu. Recheck lapangan hanya dikonfirmasi oleh PIC proyek.');
+            muat_ulang();
+        }
+        if (input('proyek_id') !== (string) $pid) {
+            flash('error', 'Formulir tidak cocok dengan proyek ini. Muat ulang halaman lalu coba lagi.');
+            muat_ulang();
+        }
+        $daftar_r = barang_recheck($pid);
+        $status_r = status_recheck($proyek, $daftar_r);
+        if ($status_r['kode'] === 'selesai') {
+            flash('error', 'Recheck lapangan ' . $proyek['kode'] . ' sudah dikonfirmasi. ' . $status_r['ket'] . '. Hasil recheck tidak dicatat dua kali.');
+            muat_ulang();
+        }
+        if ($status_r['kode'] !== 'belum') {
+            flash('error', 'Recheck lapangan belum dapat dilakukan. ' . $status_r['ket']);
+            muat_ulang();
+        }
+        $v_r = validasi_recheck($daftar_r, $_POST['diperiksa'] ?? null, $_POST['hasil'] ?? [], $_POST['ditemukan'] ?? [], $_POST['catatan_item'] ?? []);
+        if ($v_r['berubah']) {
+            flash('error', 'Daftar barang atau jumlahnya berubah sejak formulir dibuka (ada barang keluar, kembali, atau dicatat hilang). Recheck tidak disimpan; periksa kembali daftar terbaru di bawah.');
+            muat_ulang();
+        }
+        $catatan_r = input('catatan');
+        $galat_r = $v_r['galat'];
+        if (mb_strlen($catatan_r) > 300) {
+            $galat_r['catatan'] = 'Catatan umum maksimal 300 karakter.';
+        }
+        if ($galat_r) {
+            $lama_r = ['catatan' => $catatan_r];
+            foreach (['hasil', 'ditemukan', 'catatan_item'] as $kolom_r) {
+                foreach (is_array($_POST[$kolom_r] ?? null) ? $_POST[$kolom_r] : [] as $aid_r => $nilai_r) {
+                    if (is_string($nilai_r) && preg_match('/^\d{1,9}$/', (string) $aid_r)) {
+                        $lama_r[$kolom_r . '_' . $aid_r] = $nilai_r;
+                    }
+                }
+            }
+            simpan_form('form-recheck', $lama_r, $galat_r);
+            flash('error', 'Recheck belum disimpan. ' . ($galat_r['recheck'] ?? 'Lengkapi isian yang ditandai.'));
+            muat_ulang();
+        }
+        try {
+            $hasil_r = konfirmasi_recheck($pid, (int) $pengguna['id'], $v_r['item'], $catatan_r);
+        } catch (Throwable $e) {
+            if (!galat_db($e)) {
+                throw $e;
+            }
+            // Pengaman terakhir UNIQUE (proyek_id) bila dua konfirmasi lolos bersamaan, atau database bermasalah.
+            error_log('PhotoOps: konfirmasi recheck gagal: ' . $e->getMessage());
+            flash('error', 'Recheck belum disimpan: data berubah bersamaan atau database sedang bermasalah. Tidak ada data yang berubah; muat ulang lalu periksa kembali.');
+            muat_ulang();
+        }
+        $pesan_r = [
+            'tidak_ada' => 'Proyek tidak ditemukan.',
+            'bukan_pic' => 'Anda tidak lagi tercatat sebagai PIC proyek ' . $proyek['kode'] . ' (atau akun Anda tidak aktif). Recheck tidak disimpan.',
+            'sudah' => 'Recheck lapangan ' . $proyek['kode'] . ' sudah dikonfirmasi oleh ' . nama_pengguna($hasil_r['oleh'] ?? null) . ' pada ' . waktu_recheck($hasil_r['waktu'] ?? '') . '. Hasil recheck tidak dicatat dua kali.',
+            'ditutup' => 'Proyek ' . $proyek['kode'] . ' sudah ditutup, jadi recheck lapangan tidak bisa dikonfirmasi lagi.',
+            'kosong' => 'Tidak ada lagi barang proyek yang perlu diperiksa (sudah kembali atau sudah diselesaikan). Recheck tidak disimpan.',
+            'berubah' => 'Daftar barang atau jumlahnya berubah sejak formulir dibuka. Recheck tidak disimpan; periksa kembali daftar terbaru di bawah.',
+            'tidak_sah' => 'Isian recheck tidak sesuai data barang terbaru. Recheck tidak disimpan; periksa kembali.',
+        ];
+        if ($hasil_r['status'] !== 'ok') {
+            flash('error', $pesan_r[$hasil_r['status']] ?? 'Recheck tidak disimpan.');
+            muat_ulang();
+        }
+        $kurang_r = $hasil_r['diperiksa'] - $hasil_r['ditemukan'];
+        $luar_r = recheck_proyek($pid)['tidak_tercakup'] ?? 0;
+        flash($kurang_r ? 'info' : 'sukses','Recheck lapangan ' . $proyek['kode'] . ' dikonfirmasi: ditemukan ' . $hasil_r['ditemukan'] . ' dari ' . $hasil_r['diperiksa'] . ' unit'
+            . ($kurang_r ? ', tidak ditemukan ' . $kurang_r . ' unit' : '') . '. Hasil tersimpan sebagai catatan pemeriksaan, bukan pengembalian: barang tetap tercatat di proyek sampai diterima di Serah Terima.'
+            . ($kurang_r ? ' Petugas Inventaris akan menindaklanjuti barang yang tidak ditemukan.' : '')
+            . ($luar_r ? ' Cakupan sebagian: ' . $luar_r . ' unit sudah kembali/diselesaikan sebelum recheck dan tidak ikut diperiksa.' : ''));
+        muat_ulang();
+    }
+
     muat_ulang();
 }
 
@@ -480,6 +557,7 @@ $tab_daftar = [
     'ringkasan' => 'Ringkasan &amp; Tim',
     'kebutuhan' => 'Kebutuhan &amp; Alokasi',
     'persiapan' => 'Persiapan',
+    'recheck' => 'Recheck Lapangan',
     'serah' => 'Serah Terima',
 ];
 $tab = query('tab', 'ringkasan');
@@ -570,6 +648,8 @@ require ROOT . '/includes/layout_head.php';
 <div><dt>Selesai</dt><dd><?= e(tgl($proyek['selesai'], 'lengkap')) ?></dd></div>
 <div><dt>Batas persiapan</dt><dd><?= e(tgl($proyek['deadline_persiapan'], 'lengkap')) ?><?= $persiapan['lewat'] ? ' ' . badge('Lewat deadline') : '' ?></dd></div>
 <div><dt>PIC</dt><dd><?= e(nama_pengguna($proyek['pic_id'])) ?></dd></div>
+<?php $status_recheck_p = status_recheck($proyek); ?>
+<div><dt>Recheck lapangan</dt><dd data-ringkas-recheck><a class="tautan-kecil" href="<?= e(url($dasar . '&tab=recheck')) ?>"><?= badge_recheck($status_recheck_p) ?></a><?= $status_recheck_p['kode'] === 'selesai' ? '<div class="kecil redup">' . e($status_recheck_p['ket']) . '</div>' : '' ?></dd></div>
 <div class="info-penuh"><dt>Catatan</dt><dd><?= $proyek['catatan'] !== '' ? e($proyek['catatan']) : '<span class="redup">Tidak ada catatan.</span>' ?></dd></div>
 </dl>
 </section>
@@ -834,6 +914,10 @@ if ($bisa_ubah && $id_dikembalikan) {
 </section>
 <?php endif; ?>
 
+<?php if ($tab === 'recheck'): ?>
+<?php require ROOT . '/partials/tab_recheck.php'; ?>
+<?php endif; ?>
+
 <?php if ($tab === 'serah'): ?>
 <?php
 $barang_p = alokasi_proyek($pid, true);
@@ -866,6 +950,8 @@ $lihat_insiden = boleh('perlengkapan.lihat');
 <h2>Barang di proyek ini</h2>
 <p data-ringkas-keluar><?= $jml_keluar_p ?> dari <?= count($barang_p) ?> alokasi sudah tercatat keluar (<?= $unit_keluar_p ?> unit) · <?= $unit_sisa_p ?> unit masih di proyek. Barang keluar dicatat di Serah Terima setelah persiapan dikonfirmasi; pengembalian dari proyek dicatat per jumlah dan kondisi.</p>
 <?php if ($jml_keluar_p): ?>
+<?php $status_recheck_s = status_recheck($proyek); ?>
+<p class="kecil" data-recheck-serah><?= $status_recheck_s['kode'] === 'selesai' ? e($status_recheck_s['ket']) : '<span class="teks-kuning">' . e($status_recheck_s['kode'] === 'belum' ? 'Belum ada recheck lapangan dari PIC.' : 'Tanpa recheck lapangan.') . '</span>' ?> <a class="tautan-kecil" href="<?= e(url($dasar . '&tab=recheck')) ?>">Lihat recheck</a></p>
 <p class="kecil" data-saldo-proyek>Keluar <strong><?= $unit_keluar_p ?></strong> · kembali fisik <strong><?= $unit_kembali_p ?></strong> · belum kembali <strong><?= $unit_sisa_p ?></strong> · hilang ditangani <strong class="<?= $hilang_tangani_p ? 'teks-merah' : '' ?>"><?= $hilang_tangani_p ?></strong> · hilang diselesaikan <strong><?= $hilang_selesai_p ?></strong> unit</p>
 <?php endif; ?>
 </div>
@@ -906,6 +992,7 @@ $lihat_insiden = boleh('perlengkapan.lihat');
 <?php else: ?>
 <?= badge($a['status'] === 'Dikonfirmasi' ? 'Menunggu' : $a['status'], $a['status'] === 'Dikonfirmasi' ? 'Belum keluar' : $a['status']) ?>
 <?php endif; ?>
+<?php $badge_r = badge_recheck_alokasi($a); ?><?= $badge_r !== '' ? '<div class="kecil">' . $badge_r . '</div>' : '' ?>
 </td>
 </tr>
 <?php endforeach; ?>
