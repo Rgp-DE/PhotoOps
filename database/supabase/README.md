@@ -10,7 +10,7 @@ ada di **schema privat `photoops`**, yang tidak dimasukkan ke *Exposed schemas* 
 | --- | --- | --- |
 | `00_cek.sql` | Preflight (`-v gerbang=awal`) dan cek status sesudah setiap langkah | Tidak (read-only) |
 | `01_persiapan.sql` | Schema `photoops` dan role `photoops_app` (tanpa password) | Ya |
-| `02_skema.sql` | 15 tabel (14 bisnis + `sesi_php`), sequence, view, hak akses; memakai `../001_schema.sql`, `../sesi_php.sql`, `hak_akses_supabase.sql` | Ya |
+| `02_skema.sql` | 17 tabel (16 bisnis + `sesi_php`), sequence, view, hak akses; memakai `../001_schema.sql`, `../sesi_php.sql`, `hak_akses_supabase.sql` | Ya |
 | `03_seed_demo.sql` | Data demo dari `../002_seed_demo.sql` (bukan salinan database development) | Ya |
 | `buat_sandi_demo.php` | Password acak untuk 7 akun demo; hanya hash yang dikirim ke database | Ya (lewat psql) |
 | `05_verifikasi.sql` | 15 pemeriksaan akhir | Tidak (read-only) |
@@ -65,7 +65,7 @@ verifikasinya sesuai.
 | --- | --- | --- |
 | 0 | `Invoke-LangkahPsql 'Preflight' @('-v','gerbang=awal','-f','database/supabase/00_cek.sql')` | `\conninfo` menyebut **SSL connection**; `Platform : Supabase`; `Preflight OK` |
 | 1 | `Invoke-LangkahPsql 'Langkah 1' @('-f','database/supabase/01_persiapan.sql')` | `Invoke-LangkahPsql 'Status' @('-f','database/supabase/00_cek.sql')` → schema ada (0 objek), role login `t`, superuser/createrole/bypassrls `f`, konfigurasi `search_path=photoops; TimeZone=Asia/Jakarta; …` |
-| 2 | `Invoke-LangkahPsql 'Langkah 2' @('-f','database/supabase/02_skema.sql')` | Status → `69 objek (15 tabel)`, `Tabel dgn RLS : 0`, `Hak role API : 0` |
+| 2 | `Invoke-LangkahPsql 'Langkah 2' @('-f','database/supabase/02_skema.sql')` | Status → `78 objek (17 tabel)`, `Tabel dgn RLS : 0`, `Hak role API : 0` |
 | 3 | `Invoke-LangkahPsql 'Langkah 3' @('-f','database/supabase/03_seed_demo.sql')` | Status → `Data pengguna : 7 akun`, `Sandi seed lama : 7` (normal sebelum langkah 4) |
 | 4 | lihat **Langkah 4** di bawah | Status → `Sandi seed lama : 0 akun` |
 | 5 | `Invoke-LangkahPsql 'Langkah 5' @('-c','\password photoops_app')` | lihat **Langkah 5** di bawah (uji login role aplikasi) |

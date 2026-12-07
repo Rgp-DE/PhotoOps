@@ -21,6 +21,8 @@ GRANT SELECT, UPDATE ON kategori_perlengkapan TO photoops_si3_app;
 
 -- Histori serah terima dan log aktivitas: hanya boleh ditambah, tidak boleh diubah atau dihapus.
 GRANT SELECT, INSERT ON transaksi_barang, detail_transaksi, riwayat_aktivitas TO photoops_si3_app;
+-- FIX-08: hasil recheck lapangan final (kepala dan rincian) juga hanya ditambah.
+GRANT SELECT, INSERT ON recheck_lapangan, detail_recheck_lapangan TO photoops_si3_app;
 
 GRANT SELECT ON v_saldo_alokasi TO photoops_si3_app;
 

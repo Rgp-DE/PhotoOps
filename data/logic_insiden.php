@@ -145,6 +145,8 @@ function teks_dialog_kehilangan(array $insiden): array
         '_laporan' => $insiden['kode'] . ' · dilaporkan ' . tgl($insiden['waktu'], 'lengkap') . ' oleh ' . nama_pengguna($insiden['pelapor_id'])
             . ($trx ? ' · barang keluar ' . $trx['kode'] : ''),
         '_status' => teks_status_kehilangan($insiden),
+        // FIX-08: hasil recheck lapangan PIC untuk unit ini (informasi; keputusan tetap oleh Super Admin/Petugas).
+        '_recheck' => ($insiden['alokasi_id'] ? konteks_recheck_kehilangan((int) $insiden['alokasi_id']) : '') ?: 'Tidak ada recheck lapangan untuk unit ini.',
     ];
 }
 

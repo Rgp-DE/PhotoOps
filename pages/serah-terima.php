@@ -453,11 +453,13 @@ $jml_hilang = count($kelompok_serah['unit']) - count($bisa_kembali);
 <span class="ikon-bulat ikon-biru"><?= ikon('arrow-down-left', 16) ?></span>
 <div class="daftar-utama">
 <p class="daftar-judul"><a href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=serah')) ?>"><?= e($kp['kode']) ?> · <?= e($kp['nama']) ?></a><?= proyek_aktif($kp) ? '' : ' <span class="redup">· ' . e($kp['status']) . '</span>' ?></p>
+<?php $status_recheck_k = status_recheck($kp); ?>
+<p class="daftar-sub" data-recheck-proyek="<?= (int) $kp['id'] ?>"><?= $status_recheck_k['kode'] === 'selesai' ? e($status_recheck_k['ket']) : '<span class="teks-kuning">' . e($status_recheck_k['kode'] === 'belum' ? 'Belum ada recheck lapangan dari PIC' : 'Tanpa recheck lapangan') . '</span> <span class="redup">· pengembalian tetap bisa dicatat</span>' ?></p>
 <?php if ($jml_hilang): ?><p class="daftar-sub teks-merah" data-hilang-proyek><?= $jml_hilang ?> unit dilaporkan hilang dan masih ditangani — tidak dicatat lewat pengembalian biasa.</p><?php endif; ?>
 <ul class="unit-mini">
 <?php foreach ($kelompok_serah['unit'] as $u): ?>
 <?php $ua = $u['alokasi']; ?>
-<li data-saldo-alokasi="<?= (int) $ua['id'] ?>"<?= !empty($u['hilang']) ? ' data-hilang-alokasi' : '' ?>><span><?= e($ua['sumber'] === 'Studio' ? ($u['unit']['kode_unit'] ?? '?') : nama_barang_alokasi($ua) . ($u['jumlah'] > 1 ? ' × ' . $u['jumlah'] : '')) ?></span><?php if ($ua['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $ua['sumber']))) ?>"><?= e($ua['sumber']) ?></span> <span class="redup">keluar <?= (int) $u['jumlah_keluar'] ?> · kembali <?= (int) $u['jumlah_kembali'] ?> · sisa <?= (int) $u['jumlah'] ?></span><?php endif; ?> <?= $u['status_kembali'] === 'Kembali Sebagian' ? badge('Kembali Sebagian') : '' ?>
+<li data-saldo-alokasi="<?= (int) $ua['id'] ?>"<?= !empty($u['hilang']) ? ' data-hilang-alokasi' : '' ?>><span><?= e($ua['sumber'] === 'Studio' ? ($u['unit']['kode_unit'] ?? '?') : nama_barang_alokasi($ua) . ($u['jumlah'] > 1 ? ' × ' . $u['jumlah'] : '')) ?></span><?php if ($ua['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $ua['sumber']))) ?>"><?= e($ua['sumber']) ?></span> <span class="redup">keluar <?= (int) $u['jumlah_keluar'] ?> · kembali <?= (int) $u['jumlah_kembali'] ?> · sisa <?= (int) $u['jumlah'] ?></span><?php endif; ?> <?= $u['status_kembali'] === 'Kembali Sebagian' ? badge('Kembali Sebagian') : '' ?> <?= badge_recheck_alokasi($ua) ?>
 <?php if (!empty($u['hilang'])): ?>
 <?= badge('Hilang') ?> <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $u['hilang']['id'])) ?>"><?= e(teks_status_kehilangan($u['hilang'])) ?></a>
 <?php else: ?>

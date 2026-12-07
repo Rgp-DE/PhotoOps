@@ -2024,6 +2024,171 @@ fieldset.bidang legend {
   }
 }
 
+/* FIX-08 Recheck lapangan (tab detail proyek). Mobile-first: setiap barang satu blok, pilihan Ada/Tidak ditemukan berupa
+   dua tombol besar yang mudah disentuh; isian jumlah Rental/Milik Kru dan catatan wajib di bawah nama barang. */
+.recheck-info {
+  padding: 16px 20px 0;
+}
+
+.recheck-angka {
+  padding: 0 20px 16px;
+}
+
+.recheck-angka .kpi {
+  border-color: var(--line-2);
+}
+
+.recheck-ket {
+  margin: 0;
+  padding: 0 20px 12px;
+}
+
+.recheck-daftar {
+  border-top: 1px solid var(--line);
+}
+
+.recheck-baris {
+  padding: 14px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 16px;
+}
+
+.recheck-kurang-baris {
+  background: var(--merah-bg);
+}
+
+.recheck-barang {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recheck-barang p {
+  margin: 0;
+}
+
+.recheck-pilih {
+  flex: 0 1 320px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.recheck-pilih .pil-isi {
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.recheck-pilih .pil-bahaya input:checked + .pil-isi {
+  border-color: var(--merah);
+  box-shadow: inset 0 0 0 1px var(--merah);
+  color: var(--merah);
+}
+
+.recheck-jumlah {
+  flex: 0 1 320px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.recheck-jumlah .bidang {
+  margin: 0;
+}
+
+.recheck-jumlah input {
+  min-height: 44px;
+}
+
+.recheck-kurang {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--merah);
+}
+
+.recheck-kurang.recheck-lengkap {
+  color: var(--hijau);
+}
+
+.recheck-catatan {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.recheck-baris > .galat {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.recheck-kaki {
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recheck-kaki .bidang,
+.recheck-kaki .petunjuk {
+  margin: 0;
+}
+
+.recheck-progres {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recheck-progres p {
+  margin: 0;
+}
+
+.recheck-tombol {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.recheck > .kosong {
+  margin: 16px 20px 20px;
+}
+
+@media (max-width: 720px) {
+  .recheck-baris {
+    padding: 14px 16px;
+  }
+
+  .recheck-pilih,
+  .recheck-jumlah {
+    flex: 1 1 100%;
+  }
+
+  .recheck-info,
+  .recheck-angka,
+  .recheck-ket,
+  .recheck-kaki {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .recheck-info > div {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .recheck-tombol {
+    align-self: stretch;
+    justify-content: center;
+  }
+}
+
 .unit-mini {
   list-style: none;
   margin: 6px 0 0;

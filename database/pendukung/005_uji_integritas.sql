@@ -12,7 +12,7 @@ BEGIN;
 
 \echo '== A. Struktur dan konsistensi data contoh'
 
-SELECT CASE WHEN COUNT(*) = 14 THEN 'LULUS' ELSE 'GAGAL' END || '|A01 jumlah tabel = 14 (' || COUNT(*) || ')'
+SELECT CASE WHEN COUNT(*) = 16 THEN 'LULUS' ELSE 'GAGAL' END || '|A01 jumlah tabel = 16 (' || COUNT(*) || ')'
 FROM information_schema.tables
 WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
@@ -101,10 +101,16 @@ SELECT CASE WHEN NOT has_table_privilege('photoops_si3_app', 'transaksi_barang',
              AND NOT has_table_privilege('photoops_si3_app', 'transaksi_barang', 'DELETE')
              AND NOT has_table_privilege('photoops_si3_app', 'detail_transaksi', 'DELETE')
              AND NOT has_table_privilege('photoops_si3_app', 'riwayat_aktivitas', 'UPDATE')
-             AND NOT has_table_privilege('photoops_si3_app', 'pengguna', 'DELETE')
+             AND has_table_privilege('photoops_si3_app', 'pengguna', 'DELETE') -- dihapus hanya bila belum dirujuk (FK), sesuai 003
              AND has_table_privilege('photoops_si3_app', 'proyek', 'DELETE')
+             AND has_table_privilege('photoops_si3_app', 'recheck_lapangan', 'INSERT')
+             AND has_table_privilege('photoops_si3_app', 'detail_recheck_lapangan', 'INSERT')
+             AND NOT has_table_privilege('photoops_si3_app', 'recheck_lapangan', 'UPDATE')
+             AND NOT has_table_privilege('photoops_si3_app', 'recheck_lapangan', 'DELETE')
+             AND NOT has_table_privilege('photoops_si3_app', 'detail_recheck_lapangan', 'UPDATE')
+             AND NOT has_table_privilege('photoops_si3_app', 'detail_recheck_lapangan', 'DELETE')
              AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = 'photoops_si3_app')
-            THEN 'LULUS' ELSE 'GAGAL' END || '|A16 hak akses role aplikasi minimum (histori tidak bisa diubah/dihapus, bukan superuser)';
+            THEN 'LULUS' ELSE 'GAGAL' END || '|A16 hak akses role aplikasi minimum (histori dan recheck tidak bisa diubah/dihapus, bukan superuser)';
 
 \echo '== B. Perintah yang harus ditolak database'
 
@@ -496,6 +502,119 @@ UPDATE laporan_insiden SET catatan_selesai = 'catatan sebelum selesai' WHERE id 
 \echo 'GAGAL|B41 catatan penyelesaian pada insiden yang belum Selesai ditolak (CHECK)'
 \endif
 ROLLBACK TO SAVEPOINT uji;
+
+-- FIX-08 recheck lapangan: kepala uji untuk PRJ proyek 7 (alokasi 25 Studio sisa 1, alokasi 41 Milik Kru sisa 1).
+SAVEPOINT uji_recheck;
+INSERT INTO recheck_lapangan (proyek_id, diperiksa_oleh, waktu_konfirmasi) VALUES (7, (SELECT pic_id FROM proyek WHERE id = 7), '2026-11-07 17:00');
+INSERT INTO detail_recheck_lapangan (recheck_id, alokasi_id, jumlah_diperiksa, jumlah_ditemukan, catatan) VALUES ((SELECT id FROM recheck_lapangan WHERE proyek_id = 7), 25, 1, 1, '');
+INSERT INTO detail_recheck_lapangan (recheck_id, alokasi_id, jumlah_diperiksa, jumlah_ditemukan, catatan) VALUES ((SELECT id FROM recheck_lapangan WHERE proyek_id = 7), 41, 1, 0, 'tidak ada di lokasi');
+SELECT CASE WHEN COUNT(*) = 2 AND SUM(jumlah_diperiksa - jumlah_ditemukan) = 1 THEN 'LULUS' ELSE 'GAGAL' END
+       || '|B43 recheck sah tersimpan: 2 rincian, 1 unit tidak ditemukan dengan catatan'
+FROM detail_recheck_lapangan WHERE recheck_id = (SELECT id FROM recheck_lapangan WHERE proyek_id = 7);
+SELECT CASE WHEN (SELECT sisa FROM v_saldo_alokasi WHERE alokasi_id = 41) = 1 AND (SELECT sisa FROM v_saldo_alokasi WHERE alokasi_id = 25) = 1
+                 AND (SELECT kondisi FROM perlengkapan WHERE id = (SELECT perlengkapan_id FROM alokasi_barang WHERE id = 25)) <> 'Hilang'
+            THEN 'LULUS' ELSE 'GAGAL' END || '|B44 recheck tidak mengubah saldo fisik maupun kondisi unit';
+
+SAVEPOINT uji;
+INSERT INTO recheck_lapangan (proyek_id, diperiksa_oleh, waktu_konfirmasi) VALUES (7, (SELECT pic_id FROM proyek WHERE id = 7), '2026-11-07 18:00');
+\if :ERROR
+\echo 'LULUS|B45 recheck kedua untuk proyek yang sama ditolak (UNIQUE)'
+\else
+\echo 'GAGAL|B45 recheck kedua untuk proyek yang sama ditolak (UNIQUE)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+INSERT INTO detail_recheck_lapangan (recheck_id, alokasi_id, jumlah_diperiksa, jumlah_ditemukan, catatan) VALUES ((SELECT id FROM recheck_lapangan WHERE proyek_id = 7), 25, 1, 1, '');
+\if :ERROR
+\echo 'LULUS|B46 alokasi yang sama dua kali dalam satu recheck ditolak (UNIQUE)'
+\else
+\echo 'GAGAL|B46 alokasi yang sama dua kali dalam satu recheck ditolak (UNIQUE)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+UPDATE detail_recheck_lapangan SET jumlah_diperiksa = 0, jumlah_ditemukan = 0 WHERE alokasi_id = 25;
+\if :ERROR
+\echo 'LULUS|B47 jumlah diperiksa 0 ditolak (CHECK)'
+\else
+\echo 'GAGAL|B47 jumlah diperiksa 0 ditolak (CHECK)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+UPDATE detail_recheck_lapangan SET jumlah_ditemukan = 2 WHERE alokasi_id = 25;
+\if :ERROR
+\echo 'LULUS|B48 jumlah ditemukan melebihi jumlah diperiksa ditolak (CHECK)'
+\else
+\echo 'GAGAL|B48 jumlah ditemukan melebihi jumlah diperiksa ditolak (CHECK)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+UPDATE detail_recheck_lapangan SET jumlah_ditemukan = -1 WHERE alokasi_id = 41;
+\if :ERROR
+\echo 'LULUS|B49 jumlah ditemukan negatif ditolak (CHECK)'
+\else
+\echo 'GAGAL|B49 jumlah ditemukan negatif ditolak (CHECK)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+UPDATE detail_recheck_lapangan SET catatan = '    ' WHERE alokasi_id = 41;
+\if :ERROR
+\echo 'LULUS|B50 kekurangan tanpa catatan (hanya spasi) ditolak (CHECK)'
+\else
+\echo 'GAGAL|B50 kekurangan tanpa catatan (hanya spasi) ditolak (CHECK)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+DELETE FROM recheck_lapangan WHERE proyek_id = 7;
+\if :ERROR
+\echo 'LULUS|B51 kepala recheck yang punya rincian tidak bisa dihapus (FOREIGN KEY tanpa CASCADE)'
+\else
+\echo 'GAGAL|B51 kepala recheck yang punya rincian tidak bisa dihapus (FOREIGN KEY tanpa CASCADE)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+DELETE FROM pengguna WHERE id = (SELECT diperiksa_oleh FROM recheck_lapangan WHERE proyek_id = 7);
+\if :ERROR
+\echo 'LULUS|B52 akun pemeriksa recheck tidak bisa dihapus (FOREIGN KEY)'
+\else
+\echo 'GAGAL|B52 akun pemeriksa recheck tidak bisa dihapus (FOREIGN KEY)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+INSERT INTO riwayat_aktivitas (waktu, aksi) VALUES ('2026-11-07 17:00', 'Recheck');
+\if :ERROR
+\echo 'LULUS|B53 aksi riwayat di luar daftar tetap ditolak (CHECK)'
+\else
+\echo 'GAGAL|B53 aksi riwayat di luar daftar tetap ditolak (CHECK)'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+SAVEPOINT uji;
+INSERT INTO riwayat_aktivitas (waktu, pengguna_id, aksi, objek, keterangan) VALUES ('2026-11-07 17:00', 3, 'Recheck Lapangan', 'uji', 'uji');
+\if :ERROR
+\echo 'GAGAL|B54 aksi riwayat Recheck Lapangan diterima'
+\else
+\echo 'LULUS|B54 aksi riwayat Recheck Lapangan diterima'
+\endif
+ROLLBACK TO SAVEPOINT uji;
+
+-- C06 (FIX-08): rincian recheck merujuk alokasi milik proyek kepalanya yang sudah keluar; unit Studio diperiksa 1 unit.
+-- Aturan lintas tabel, dijaga konfirmasi_recheck() di dalam kunci proyek; kueri ini memeriksa data yang ada (termasuk data uji di atas).
+SELECT CASE WHEN COUNT(*) = 0 THEN 'LULUS' ELSE 'GAGAL' END || '|C06 rincian recheck konsisten dengan proyek dan barang keluarnya (' || COUNT(*) || ' tidak konsisten)'
+FROM detail_recheck_lapangan d
+JOIN recheck_lapangan r ON r.id = d.recheck_id
+JOIN alokasi_barang a ON a.id = d.alokasi_id
+JOIN kebutuhan_proyek k ON k.id = a.kebutuhan_id
+WHERE k.proyek_id <> r.proyek_id OR (a.sumber = 'Studio' AND d.jumlah_diperiksa <> 1)
+   OR NOT EXISTS (SELECT 1 FROM v_saldo_alokasi v WHERE v.alokasi_id = d.alokasi_id AND v.jumlah_keluar >= d.jumlah_diperiksa);
+ROLLBACK TO SAVEPOINT uji_recheck;
 
 \echo '== C. Aturan yang dijaga aplikasi dalam transaksi (dibuktikan dengan kueri yang dipakai aplikasi)'
 

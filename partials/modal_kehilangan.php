@@ -3,7 +3,7 @@ defined('ROOT') || exit;
 
 // FIX-06 dialog "Catat kehilangan" (Serah Terima). Satu dialog untuk semua unit; isi unit/proyek/transaksi keluar/PIC diisi
 // dari tombol (data_dialog_kehilangan()) atau, bila formulir dibuka kembali karena galat, dari alokasi yang dikirim.
-$isi_hilang = ['_unit' => '', '_proyek' => '', '_keluar' => '', '_pic' => ''];
+$isi_hilang = ['_unit' => '', '_proyek' => '', '_keluar' => '', '_pic' => '', '_recheck' => ''];
 lingkup_form('dialog-kehilangan');
 $aid_lama = lama('alokasi_id');
 lingkup_form('');
@@ -20,6 +20,7 @@ if ($aid_lama !== '' && ($a_lama = cari_alokasi((int) $aid_lama)) && $a_lama['su
 <div><dt>Proyek</dt><dd data-isi-teks="_proyek"><?= e($isi_hilang['_proyek']) ?></dd></div>
 <div><dt>Barang keluar</dt><dd data-isi-teks="_keluar"><?= e($isi_hilang['_keluar']) ?></dd></div>
 <div><dt>PIC proyek</dt><dd data-isi-teks="_pic"><?= e($isi_hilang['_pic']) ?></dd></div>
+<div><dt>Recheck lapangan</dt><dd data-isi-teks="_recheck" data-kehilangan-recheck><?= e($isi_hilang['_recheck']) ?></dd></div>
 <div><dt>Pelapor</dt><dd><?= e(nama_pengguna($_SESSION['user_id'] ?? null)) ?> · waktu laporan dicatat otomatis saat disimpan</dd></div>
 </dl>
 <div class="bidang">
