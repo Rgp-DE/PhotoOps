@@ -44,5 +44,5 @@ defined('ROOT') || exit;
 <?= pesan_galat('jenis_anggota') ?>
 </div>
 </div>
-<p class="kecil redup">User hanya bisa melihat proyek yang menugaskannya. Petugas Inventaris mengelola barang. Super Admin punya semua akses.</p>
+<p class="kecil redup">User hanya bisa melihat proyek yang menugaskannya. Petugas Inventaris mengelola barang. Admin punya semua akses.</p>
 <?= dialog_tutup('Simpan pengguna') ?>

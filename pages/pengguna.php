@@ -71,7 +71,7 @@ if (is_post()) {
             muat_ulang();
         }
         if (!$berhasil) {
-            flash('error', 'Peran tidak diubah: harus tetap ada minimal satu Super Admin aktif.');
+            flash('error', 'Peran tidak diubah: harus tetap ada minimal satu Admin aktif.');
         } elseif ($lama_p) {
             flash('sukses', 'Akun ' . $isi['nama'] . ' diperbarui.');
         } else {
@@ -108,7 +108,7 @@ if (is_post()) {
                 if ($hasil === 'ok') {
                     flash('sukses', 'Akun ' . $target['nama'] . ($baru === 'Aktif' ? ' diaktifkan kembali.' : ' dinonaktifkan dan tidak bisa masuk.'));
                 } elseif ($hasil === 'super_admin_terakhir') {
-                    flash('error', 'Akun tidak dinonaktifkan: harus tetap ada minimal satu Super Admin aktif.');
+                    flash('error', 'Akun tidak dinonaktifkan: harus tetap ada minimal satu Admin aktif.');
                 } else {
                     flash('error', 'Status akun ' . $target['nama'] . ' sudah berubah. Periksa lagi daftar pengguna.');
                 }
@@ -122,7 +122,7 @@ if (is_post()) {
                     flash('error', 'Akun ' . $target['nama'] . ' tidak bisa dihapus karena sudah dipakai di: ' . implode(', ', $relasi)
                         . '. Nonaktifkan akun agar tidak bisa masuk; datanya tetap tersimpan.');
                 } elseif ($hasil === 'super_admin_terakhir') {
-                    flash('error', 'Akun tidak dihapus: harus tetap ada minimal satu Super Admin aktif.');
+                    flash('error', 'Akun tidak dihapus: harus tetap ada minimal satu Admin aktif.');
                 } else {
                     flash('error', 'Akun ' . $target['nama'] . ' sudah berubah. Periksa lagi daftar pengguna.');
                 }

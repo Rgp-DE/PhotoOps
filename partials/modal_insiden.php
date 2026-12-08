@@ -75,7 +75,7 @@ $teks_ins_lama = static function (string $modal): array {
 ?>
 <?php if (boleh('kehilangan.selesaikan')): ?>
 <?php $t_sel = $teks_ins_lama('dialog-selesaikan-kehilangan'); ?>
-<?= dialog_buka('dialog-selesaikan-kehilangan', 'Selesaikan kehilangan', 'Barang tidak ditemukan · keputusan administratif Super Admin') ?>
+<?= dialog_buka('dialog-selesaikan-kehilangan', 'Selesaikan kehilangan', 'Barang tidak ditemukan · keputusan administratif Admin') ?>
 <input type="hidden" name="aksi" value="selesaikan_kehilangan">
 <input type="hidden" name="id" value="<?= e(lama('id')) ?>">
 <dl class="info-ringkas">

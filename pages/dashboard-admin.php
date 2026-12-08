@@ -18,8 +18,10 @@ $insiden = kpi_insiden();
 $kondisi = kondisi_aset();
 $hilang_r = ringkasan_kehilangan();
 $aktivitas = array_slice(daftar_riwayat(), 0, 6);
+$kal = data_kalender($pengguna, query('bulan'), query('tanggal'));
+$kal_dasar = 'pages/dashboard-admin.php';
 
-$halaman = ['menu' => 'dashboard', 'bagian' => 'Super Admin', 'judul' => 'Dashboard'];
+$halaman = ['menu' => 'dashboard', 'bagian' => 'Admin', 'judul' => 'Dashboard'];
 require ROOT . '/includes/layout_head.php';
 
 judul_halaman('Selamat datang, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang') . ' · apa yang perlu perhatian di operasional studio.');
@@ -46,6 +48,8 @@ judul_halaman('Selamat datang, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 
 <p class="kpi-ket"><?= $insiden['terbuka'] ? $insiden['Dilaporkan'] . ' belum ditangani · ' . $insiden['Ditangani'] . ' sedang ditangani' : 'tidak ada unit bermasalah' ?></p>
 </a>
 </div>
+
+<?php require ROOT . '/partials/kalender_proyek.php'; ?>
 
 <div class="grid-2">
 <?php require ROOT . '/partials/daftar_masalah.php'; ?>

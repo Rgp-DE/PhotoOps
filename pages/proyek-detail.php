@@ -661,7 +661,7 @@ require ROOT . '/includes/layout_head.php';
 <?php endif; ?>
 </div>
 <?php if (!$anggota): ?>
-<?= kosong('Belum ada tim', 'Super Admin menambahkan PIC dan kru ke proyek ini.') ?>
+<?= kosong('Belum ada tim', 'Admin menambahkan PIC dan kru ke proyek ini.') ?>
 <?php else: ?>
 <ul class="daftar">
 <?php foreach ($anggota as $a): ?>
@@ -691,7 +691,7 @@ require ROOT . '/includes/layout_head.php';
 <?php if ($pic_proyek): ?>
 <p data-keterangan-pic>Tentukan kebutuhan perlengkapan proyek. Pemenuhan dan alokasi barang dikelola oleh Petugas Inventaris.</p>
 <?php else: ?>
-<p>Super Admin atau Petugas Inventaris menentukan kebutuhan, lalu memenuhinya dari studio, rental, atau barang milik kru.</p>
+<p>Admin atau Petugas Inventaris menentukan kebutuhan, lalu memenuhinya dari studio, rental, atau barang milik kru.</p>
 <?php endif; ?>
 </div>
 <?php if ($kelola_k): ?>
@@ -707,7 +707,7 @@ require ROOT . '/includes/layout_head.php';
 <div class="pemberitahuan pemberitahuan-info pemberitahuan-kartu" role="status" data-kunci-pic><?= ikon('info') ?><span>Barang proyek ini sudah mulai tercatat keluar, jadi kebutuhan tidak bisa diubah oleh PIC. Koordinasikan perubahan dengan Petugas Inventaris.</span></div>
 <?php endif; ?>
 <?php if (!$kebutuhan): ?>
-<?= kosong('Belum ada kebutuhan', $pengelola_k !== '' ? 'Tambahkan kebutuhan satu per satu atau isi cepat dari preset.' : 'Kebutuhan barang akan diisi oleh Super Admin atau Petugas Inventaris.') ?>
+<?= kosong('Belum ada kebutuhan', $pengelola_k !== '' ? 'Tambahkan kebutuhan satu per satu atau isi cepat dari preset.' : 'Kebutuhan barang akan diisi oleh Admin atau Petugas Inventaris.') ?>
 <?php else: ?>
 <div class="kebutuhan-daftar">
 <?php foreach ($kebutuhan as $k): ?>

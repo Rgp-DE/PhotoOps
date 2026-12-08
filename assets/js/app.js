@@ -594,6 +594,164 @@
     }
   }
 
+  // FIX-09 Kalender proyek (Dashboard). Isi kalender dirender server dan sudah disaring hak akses. JavaScript hanya memilih
+  // tanggal (menyaring daftar proyek bulan itu yang sudah ada di halaman) dan memuat bulan lain sebagai fragmen HTML dari
+  // pages/kalender.php. Bila gagal dimuat, kalender yang sedang tampil dipertahankan dengan pesan galat, bukan jadwal kosong.
+  // Tanpa JavaScript, tombol bulan dan tanggal mengirim form GET biasa.
+  function aturRovingKalender(kal) {
+    var tombol = kal.querySelectorAll('[data-tanggal]');
+    var ada = kal.querySelector('[data-tanggal][aria-pressed="true"]') || tombol[0];
+    tombol.forEach(function (b) {
+      b.tabIndex = b === ada ? 0 : -1;
+    });
+  }
+
+  function simpanAlamatKalender(bulan, tanggal) {
+    if (!window.history || !history.replaceState || !window.URL) {
+      return;
+    }
+    try {
+      var u = new URL(location.href);
+      u.searchParams.set('bulan', bulan);
+      if (tanggal) {
+        u.searchParams.set('tanggal', tanggal);
+      } else {
+        u.searchParams.delete('tanggal');
+      }
+      history.replaceState(history.state, '', u.toString());
+    } catch (galat) {
+      // Alamat hanya kenyamanan (muat ulang tetap di bulan/tanggal yang sama); kalender tetap berfungsi tanpanya.
+    }
+  }
+
+  function pilihTanggalKalender(kal, tanggal) {
+    var terpilih = null;
+    kal.querySelectorAll('[data-tanggal]').forEach(function (b) {
+      var ya = b.getAttribute('data-tanggal') === tanggal;
+      b.setAttribute('aria-pressed', ya ? 'true' : 'false');
+      b.tabIndex = ya ? 0 : -1;
+      if (ya) {
+        terpilih = b;
+      }
+    });
+    if (!terpilih) {
+      return;
+    }
+    var jumlah = 0;
+    kal.querySelectorAll('[data-kalender-proyek]').forEach(function (li) {
+      var tampil = li.getAttribute('data-mulai') <= tanggal && tanggal <= li.getAttribute('data-selesai');
+      li.hidden = !tampil;
+      if (tampil) {
+        jumlah++;
+      }
+    });
+    kal.querySelector('[data-kalender-pilih-judul]').textContent = terpilih.getAttribute('data-judul');
+    kal.querySelector('[data-kalender-jumlah]').textContent = jumlah ? jumlah + ' proyek' : 'Tidak ada proyek';
+    kal.querySelector('[data-kalender-kosong]').hidden = jumlah > 0;
+    kal.querySelector('[data-kalender-galat]').hidden = true;
+    simpanAlamatKalender(kal.getAttribute('data-kalender-bulan'), tanggal);
+  }
+
+  // Hasil true = ditangani di sini (form GET tidak dikirim); false = biarkan form GET biasa berjalan.
+  function muatBulanKalender(kal, bulan, aksi) {
+    var sumber = kal.getAttribute('data-kalender-sumber');
+    if (!sumber || !window.fetch) {
+      return false;
+    }
+    var galat = kal.querySelector('[data-kalender-galat]');
+    var judulLama = kal.querySelector('[data-kalender-judul]').textContent;
+    kal.setAttribute('aria-busy', 'true');
+    fetch(sumber + '?bulan=' + encodeURIComponent(bulan), { credentials: 'same-origin', headers: { Accept: 'text/html' } })
+      .then(function (r) {
+        if (!r.ok) {
+          throw new Error('HTTP ' + r.status);
+        }
+        return r.text();
+      })
+      .then(function (html) {
+        var wadah = document.createElement('template');
+        wadah.innerHTML = html;
+        var baru = wadah.content.querySelector('[data-kalender]');
+        // Sesi berakhir mengalihkan ke halaman masuk (tanpa kartu kalender): diperlakukan sebagai gagal, bukan bulan kosong.
+        if (!baru || baru.getAttribute('data-kalender-bulan') !== bulan) {
+          throw new Error('Fragmen kalender tidak sah');
+        }
+        kal.replaceWith(baru);
+        aturRovingKalender(baru);
+        simpanAlamatKalender(bulan, '');
+        var fokus = baru.querySelector('[data-kalender-aksi="' + aksi + '"]');
+        if (fokus) {
+          fokus.focus();
+        }
+      })
+      .catch(function () {
+        kal.removeAttribute('aria-busy');
+        if (galat) {
+          galat.textContent = 'Jadwal bulan itu gagal dimuat, jadi yang tampil masih ' + judulLama + '. Periksa koneksi lalu coba lagi, atau muat ulang halaman (bila sesi berakhir, Anda akan diminta masuk lagi).';
+          galat.hidden = false;
+        }
+      });
+    return true;
+  }
+
+  document.addEventListener('click', function (ev) {
+    var kal = ev.target.closest && ev.target.closest('[data-kalender]');
+    if (!kal) {
+      return;
+    }
+    var tanggal = ev.target.closest('[data-tanggal]');
+    if (tanggal) {
+      ev.preventDefault();
+      pilihTanggalKalender(kal, tanggal.getAttribute('data-tanggal'));
+      return;
+    }
+    var nav = ev.target.closest('[data-kalender-aksi]');
+    if (!nav) {
+      return;
+    }
+    if (kal.getAttribute('aria-busy') === 'true') {
+      ev.preventDefault();
+      return;
+    }
+    var hariIni = kal.querySelector('.kalender-hari-ini[data-tanggal]');
+    if (nav.getAttribute('data-kalender-aksi') === 'hari-ini' && hariIni) {
+      ev.preventDefault();
+      pilihTanggalKalender(kal, hariIni.getAttribute('data-tanggal'));
+      hariIni.focus();
+      return;
+    }
+    if (muatBulanKalender(kal, nav.value, nav.getAttribute('data-kalender-aksi'))) {
+      ev.preventDefault();
+    }
+  });
+
+  // Panah kiri/kanan = hari sebelum/sesudah, atas/bawah = minggu sebelum/sesudah, Home/End = awal/akhir bulan.
+  // Hanya memindahkan fokus; Enter/Spasi memilih tanggal.
+  document.addEventListener('keydown', function (ev) {
+    var tombol = ev.target.closest && ev.target.closest('[data-tanggal]');
+    var kal = tombol && tombol.closest('[data-kalender]');
+    if (!kal) {
+      return;
+    }
+    var semua = Array.prototype.slice.call(kal.querySelectorAll('[data-tanggal]'));
+    var posisi = semua.indexOf(tombol);
+    var langkah = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[ev.key];
+    var tujuan = null;
+    if (langkah) {
+      tujuan = semua[posisi + langkah] || null;
+    } else if (ev.key === 'Home') {
+      tujuan = semua[0];
+    } else if (ev.key === 'End') {
+      tujuan = semua[semua.length - 1];
+    }
+    if (tujuan) {
+      ev.preventDefault();
+      tombol.tabIndex = -1;
+      tujuan.tabIndex = 0;
+      tujuan.focus();
+    }
+  });
+
   document.addEventListener('click', function (ev) {
     var buka = ev.target.closest('[data-buka]');
     if (buka) {
@@ -811,6 +969,7 @@
   perbaruiSaat(document);
   tujuKelompok();
   document.querySelectorAll('[data-recheck-form]').forEach(hitungRecheck);
+  document.querySelectorAll('[data-kalender]').forEach(aturRovingKalender);
 
   var modalAwal = body.getAttribute('data-modal-awal');
   if (modalAwal) {

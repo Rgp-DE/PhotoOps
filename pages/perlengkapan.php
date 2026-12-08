@@ -136,7 +136,7 @@ if (is_post()) {
         } elseif ($hasil['status'] === 'tidak_ada') {
             flash('error', 'Laporan insiden tidak ditemukan.');
         } elseif ($hasil['status'] === 'jalur_kehilangan') {
-            flash('error', $hasil['insiden']['kode'] . ' adalah laporan kehilangan. Tutup lewat "Barang ditemukan" bila barang sudah diterima kembali, atau "Selesaikan kehilangan" (Super Admin) bila barang tidak ditemukan.');
+            flash('error', $hasil['insiden']['kode'] . ' adalah laporan kehilangan. Tutup lewat "Barang ditemukan" bila barang sudah diterima kembali, atau "Selesaikan kehilangan" (Admin) bila barang tidak ditemukan.');
         } elseif ($hasil['status'] === 'transisi_tidak_sah') {
             flash('error', $hasil['insiden']['kode'] . ' sudah berstatus ' . $hasil['insiden']['status'] . ', jadi tidak bisa ' . ($aksi === 'tangani_insiden' ? 'ditandai ditangani' : 'diselesaikan') . ' lagi.');
         } elseif ($aksi === 'tangani_insiden') {

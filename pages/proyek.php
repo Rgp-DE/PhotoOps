@@ -58,7 +58,7 @@ judul_halaman(
 <?php if (!$tampil): ?>
 <?= kosong(
     $kata !== '' ? 'Tidak ada proyek yang cocok' : 'Belum ada proyek di kelompok ini',
-    $kata !== '' ? 'Coba kata kunci lain atau pilih status Semua.' : ($milik_user ? 'Proyek akan muncul setelah Super Admin menugaskan Anda.' : 'Pilih status lain untuk melihat proyek lainnya.')
+    $kata !== '' ? 'Coba kata kunci lain atau pilih status Semua.' : ($milik_user ? 'Proyek akan muncul setelah Admin menugaskan Anda.' : 'Pilih status lain untuk melihat proyek lainnya.')
 ) ?>
 <?php else: ?>
 <div class="tabel-wrap">

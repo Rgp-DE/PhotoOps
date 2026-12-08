@@ -156,7 +156,7 @@ function pesan_tanggungan_proyek(array $t, string $status = 'Selesai'): string
         $bagian[] = count($t['hilang']) . ' kehilangan masih ditangani (' . implode(', ', $t['hilang']) . ')';
     }
     return 'Proyek belum bisa ditandai ' . $status . ': ' . implode(' dan ', $bagian) . '. Catat pengembaliannya di Serah Terima, catat kehilangan '
-        . 'bila barang memang tidak ditemukan, lalu Super Admin menyelesaikan kasus kehilangannya di Perlengkapan › Insiden.';
+        . 'bila barang memang tidak ditemukan, lalu Admin menyelesaikan kasus kehilangannya di Perlengkapan › Insiden.';
 }
 
 // Penerima/penyerah harus PIC atau kru proyek (dibaca di dalam kunci proyek). $aktif = true: akun juga harus Aktif.

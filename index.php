@@ -23,7 +23,7 @@ require ROOT . '/includes/layout_head.php';
 <?= csrf_field() ?>
 <div>
 <h2>Masuk</h2>
-<p class="sub">Gunakan akun yang diberikan Super Admin.</p>
+<p class="sub">Gunakan akun yang diberikan Admin.</p>
 </div>
 <?php require ROOT . '/includes/flash.php'; ?>
 <?php if (galat('umum') !== ''): ?>
@@ -49,7 +49,7 @@ require ROOT . '/includes/layout_head.php';
 <?= pesan_galat('password') ?>
 </div>
 <button type="submit" class="btn btn-blok">Masuk</button>
-<p class="kecil redup login-bantuan">Lupa kata sandi? Hubungi Super Admin.</p>
+<p class="kecil redup login-bantuan">Lupa kata sandi? Hubungi Admin.</p>
 </form>
 </section>
 </div>

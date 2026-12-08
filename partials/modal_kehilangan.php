@@ -27,7 +27,7 @@ if ($aid_lama !== '' && ($a_lama = cari_alokasi((int) $aid_lama)) && $a_lama['su
 <label for="kehilangan-kronologi">Kronologi</label>
 <textarea id="kehilangan-kronologi" name="kronologi" maxlength="300" required aria-required="true" placeholder="Kapan dan di mana barang terakhir terlihat, siapa yang membawa, dan upaya pencarian yang sudah dilakukan"<?= attr_galat('kronologi') ?>><?= e(lama('kronologi')) ?></textarea>
 <?= pesan_galat('kronologi') ?>
-<p class="petunjuk">Laporan ini tidak mencatat barang sebagai kembali. Unit tetap menjadi tanggungan proyek sampai ditemukan atau kasusnya diselesaikan Super Admin.</p>
+<p class="petunjuk">Laporan ini tidak mencatat barang sebagai kembali. Unit tetap menjadi tanggungan proyek sampai ditemukan atau kasusnya diselesaikan Admin.</p>
 </div>
 <ul class="ceklist">
 <li>

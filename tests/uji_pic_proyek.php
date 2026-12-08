@@ -707,7 +707,7 @@ cek('P39a tampilan kru biasa: tanpa tombol kelola, tanpa dialog, tanpa penanda P
     && !str_contains($gk['html'], 'hapus_kebutuhan') && !str_contains($gk['html'], 'data-keterangan-pic'));
 cek('P39b tampilan Petugas Inventaris tidak berubah: tombol kebutuhan + alokasi, keterangan lama, tanpa penanda PIC', bersih($gp)
     && str_contains($gp['html'], '<span>Tambah kebutuhan</span>') && str_contains($gp['html'], 'data-buka="dialog-alokasi-') && str_contains($gp['html'], 'batalkan_alokasi')
-    && str_contains($gp['html'], 'Super Admin atau Petugas Inventaris menentukan kebutuhan') && !str_contains($gp['html'], 'data-penanda-pic')
+    && str_contains($gp['html'], 'Admin atau Petugas Inventaris menentukan kebutuhan') && !str_contains($gp['html'], 'data-penanda-pic')
     && !str_contains($gp['html'], 'data-catatan-pic'));
 $gl = minta('bagas', BAGAS, $L);
 cek('P39c daftar Proyek Saya untuk PIC tampil tanpa galat dan menandai peran PIC', bersih($gl) && str_contains($gl['html'], 'UJIPIC Alfa') && str_contains($gl['html'], '>PIC<'));
