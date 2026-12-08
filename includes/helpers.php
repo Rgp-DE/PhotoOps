@@ -311,7 +311,7 @@ function warna_status(string $status): string
         'biru' => ['Dijadwalkan', 'Berlangsung', 'Dalam Persiapan', 'Belum Diperiksa', 'Diperiksa Petugas', 'Sedang Keluar', 'Dalam Masa Sewa', 'Siap untuk Dikonfirmasi', 'Ditangani', 'Dipinjam', 'Hari ini', 'Keluar', 'Petugas Inventaris', 'Belum Kembali'],
         'kuning' => ['Maintenance', 'Sebagian', 'Menunggu', 'Menunggu Konfirmasi', 'Pengembalian Sebagian', 'Mendekati Jatuh Tempo', 'Tempo Vendor Lewat', 'Direncanakan', 'Dialokasikan', 'Belum Siap', 'Masih keluar', 'Kembali Sebagian', 'Persiapan Terlambat'],
         'merah' => ['Terlambat', 'Rusak', 'Hilang', 'Dilaporkan', 'Bentrok', 'Belum Terpenuhi', 'Lewat deadline', 'Tidak Tersedia', 'Nonaktif', 'Selesai dengan Kehilangan'],
-        'tinta' => ['PIC', 'Super Admin'],
+        'tinta' => ['PIC', 'Admin'],
     ];
     foreach ($peta as $warna => $daftar) {
         if (in_array($status, $daftar, true)) {

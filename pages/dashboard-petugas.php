@@ -11,6 +11,8 @@ $di_proyek = ringkasan_barang_proyek();
 $belum_kembali = $di_proyek['daftar'];
 $insiden = kpi_insiden();
 $hilang_r = ringkasan_kehilangan();
+$kal = data_kalender($pengguna, query('bulan'), query('tanggal'));
+$kal_dasar = 'pages/dashboard-petugas.php';
 
 $halaman = ['menu' => 'dashboard', 'bagian' => 'Petugas Inventaris', 'judul' => 'Dashboard'];
 require ROOT . '/includes/layout_head.php';
@@ -23,6 +25,8 @@ judul_halaman('Halo, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang')
 <a class="kartu kpi kpi-tautan" href="<?= e(url('pages/serah-terima.php')) ?>"><p class="kpi-label">Barang belum kembali</p><p class="kpi-angka<?= $di_proyek['unit'] ? ' teks-biru' : '' ?>" data-kpi-di-proyek><?= $di_proyek['unit'] ?></p><p class="kpi-ket"><?= $di_proyek['unit'] ? e(teks_per_sumber($di_proyek['per_sumber'])) . ' · saldo serah terima' : 'semua barang sudah kembali' ?></p></a>
 <a class="kartu kpi kpi-tautan" href="<?= e(url('pages/perlengkapan.php?tab=insiden')) ?>"><p class="kpi-label">Insiden terbuka</p><p class="kpi-angka<?= $insiden['terbuka'] ? ' teks-kuning' : '' ?>"><?= $insiden['terbuka'] ?></p><p class="kpi-ket"><?= count($tugas['unit']) ?> unit Studio berkondisi Maintenance/Rusak/Hilang<?= $hilang_r['ditangani'] ? ' · <span class="teks-merah" data-kpi-hilang-ditangani>' . $hilang_r['ditangani'] . ' kehilangan ditangani</span>' : '' ?></p></a>
 </div>
+
+<?php require ROOT . '/partials/kalender_proyek.php'; ?>
 
 <div class="grid-2">
 <?php require ROOT . '/partials/daftar_masalah.php'; ?>

@@ -29,7 +29,7 @@ if (!$galat) {
         if (!$akun || !$cocok) {
             $galat['umum'] = 'Nama pengguna atau kata sandi salah.';
         } elseif ($akun['status'] !== 'Aktif') {
-            $galat['umum'] = 'Akun ini dinonaktifkan. Hubungi Super Admin.';
+            $galat['umum'] = 'Akun ini dinonaktifkan. Hubungi Admin.';
         } else {
             $pengguna = $akun;
         }

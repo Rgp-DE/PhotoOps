@@ -30,6 +30,9 @@ foreach (semua_alokasi() as $a) {
     }
 }
 
+$kal = data_kalender($pengguna, query('bulan'), query('tanggal'));
+$kal_dasar = 'pages/dashboard-user.php';
+
 $halaman = ['menu' => 'dashboard', 'bagian' => 'User', 'judul' => 'Dashboard'];
 require ROOT . '/includes/layout_head.php';
 
@@ -67,6 +70,8 @@ judul_halaman('Halo, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang')
 </section>
 <?php endif; ?>
 
+<?php require ROOT . '/partials/kalender_proyek.php'; ?>
+
 <div class="grid-2">
 <section class="kartu">
 <div class="kartu-kepala">
@@ -74,7 +79,7 @@ judul_halaman('Halo, ' . nama_depan($pengguna['nama']), tgl(HARI_INI, 'panjang')
 <a href="<?= e(url('pages/proyek.php')) ?>" class="tautan-kecil">Semua proyek saya</a>
 </div>
 <?php if (!$akan_datang): ?>
-<?= kosong('Belum ada jadwal', 'Proyek akan muncul di sini setelah Super Admin menugaskan Anda.') ?>
+<?= kosong('Belum ada jadwal', 'Proyek akan muncul di sini setelah Admin menugaskan Anda.') ?>
 <?php else: ?>
 <ul class="daftar">
 <?php foreach ($akan_datang as $p): ?>

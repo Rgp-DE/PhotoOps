@@ -2591,3 +2591,180 @@ fieldset.bidang legend {
     transition: none;
   }
 }
+
+/* FIX-09 Kalender proyek di Dashboard: satu kartu (grid bulan + daftar jadwal tanggal terpilih). Kartu, tombol, badge,
+   daftar, dan kosong memakai komponen yang ada. Titik = ada jadwal (maks. 3 + tanda "+"); hari ini = bingkai;
+   tanggal terpilih = blok tinta. Informasi jumlah juga ada di label tombol dan judul daftar (tidak hanya visual). */
+.kalender-isi {
+  display: grid;
+  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+}
+
+.kalender-bulan {
+  min-width: 0;
+  padding: 16px 20px 18px;
+  border-right: 1px solid var(--line);
+}
+
+.kalender-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.kalender-judul-bulan {
+  font-size: 16px;
+}
+
+.kalender-tombol {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kalender-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.kalender[aria-busy="true"] .kalender-grid {
+  opacity: 0.55;
+}
+
+.kalender-hari {
+  padding: 6px 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kalender-tanggal {
+  width: 100%;
+  height: 48px;
+  min-height: var(--sentuh);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-tombol);
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+/* Hover hanya untuk perangkat yang benar-benar hover (di layar sentuh :hover "tertinggal" setelah diketuk). */
+@media (hover: hover) {
+  .kalender-tanggal:hover {
+    background: var(--surface-2);
+  }
+}
+
+/* Fokus keyboard berwarna biru agar tidak tertukar dengan bingkai tinta penanda hari ini. */
+.kalender-tanggal:focus-visible {
+  outline: 2px solid var(--biru-isi);
+  outline-offset: 2px;
+}
+
+.kalender-angka {
+  line-height: 1;
+}
+
+.kalender-titik {
+  height: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kalender-titik i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.kalender-titik b {
+  font-size: 10px;
+  line-height: 6px;
+  font-weight: 800;
+}
+
+.kalender-hari-ini {
+  border-color: var(--ink);
+  font-weight: 700;
+}
+
+.kalender-tanggal[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--putih);
+  font-weight: 700;
+}
+
+.kalender-tanggal[aria-pressed="true"] .kalender-titik i {
+  background: var(--putih);
+}
+
+.kalender-hari-ini[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--putih);
+}
+
+.kalender-petunjuk {
+  margin-top: 10px;
+}
+
+.kalender-jadwal {
+  min-width: 0;
+}
+
+.kalender-jadwal-kepala {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.kalender-jadwal-kepala p {
+  margin-top: 2px;
+}
+
+.kalender-galat {
+  margin: 12px 20px 0;
+}
+
+.kalender-daftar .daftar-sub .ikon {
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+@media (max-width: 900px) {
+  .kalender-isi {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kalender-bulan {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 720px) {
+  .kalender-bulan {
+    padding: 14px 12px 16px;
+  }
+
+  .kalender-jadwal-kepala {
+    padding: 14px 16px 10px;
+  }
+
+  .kalender-daftar .daftar-baris {
+    padding: 12px 16px;
+  }
+}

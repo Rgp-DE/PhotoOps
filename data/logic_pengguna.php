@@ -7,7 +7,7 @@ const KOLOM_PENGGUNA = 'id, nama, username, email, peran, jenis_anggota, telepon
 
 function daftar_peran(): array
 {
-    return ['sa' => 'Super Admin', 'pi' => 'Petugas Inventaris', 'us' => 'User'];
+    return ['sa' => 'Admin', 'pi' => 'Petugas Inventaris', 'us' => 'User'];
 }
 
 function nama_peran(string $peran): string
