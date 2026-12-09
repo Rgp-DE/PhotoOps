@@ -13,6 +13,38 @@ meneruskan request ke port 80, atau ke `$PORT` bila variabel itu diisi di Projec
   (`docker/apache-photoops.conf`). Berkas tersembunyi, `.sql`, `.md`, `.ini`, `.crt`, dan cadangan juga ditolak.
 - `display_errors` mati; error hanya ke log container (Vercel Runtime Logs).
 
+## Header keamanan dan Content-Security-Policy (FIX-10)
+
+`apache-photoops.conf` memasang `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, dan
+`Content-Security-Policy` (selalu, juga pada respons error):
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
+img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none';
+frame-ancestors 'none'
+```
+
+- Tanpa `unsafe-inline`/`unsafe-eval`. Aplikasi tidak memakai `<script>`/`<style>` inline, atribut `style=""`, atau
+  event handler `on…=`. Lebar bilah progres memakai `data-lebar="0..100"` dengan aturan CSS di `assets/css/app.css`.
+  JavaScript boleh mengubah `element.style` (CSSOM), karena itu tidak dibatasi CSP.
+- Satu-satunya sumber luar adalah Google Fonts (CSS dari `fonts.googleapis.com`, berkas font dari `fonts.gstatic.com`).
+- Ikon memakai SVG inline di HTML (bukan berkas luar), jadi tidak butuh `img-src data:`.
+- Menambah library/CDN baru berarti mengubah CSP ini secara sadar. Uji `tests/uji_keamanan.php` (K5) memeriksa arahan
+  CSP dan 19 halaman hasil render.
+- Verifikasi di Production: `curl.exe -sI https://<domain>/ | Select-String Content-Security-Policy`, lalu buka
+  DevTools → Console di beberapa halaman dan pastikan tidak ada pesan `Refused to …`.
+
+## Session (FIX-10)
+
+- Session disimpan di `photoops.sesi_php` dengan batas diam 2 jam. Baris kedaluwarsa dibersihkan oleh garbage collector
+  PHP dengan peluang 1/20 per request yang membuka session, paling banyak 500 baris per putaran (aman bila ada banyak
+  instance; tidak butuh scheduler).
+- Request `HEAD` dan pengunjung tanpa data session (misalnya health check ke halaman masuk) tidak menulis baris baru.
+- Session terikat ke sidik kata sandi (SHA-256 dari hash bcrypt, bukan hash atau kata sandi itu sendiri). Bila kata
+  sandi diganti atau direset Admin, session lain akun itu berakhir pada request berikutnya.
+- **Dampak deploy:** session yang dibuat sebelum FIX-10 tidak punya sidik, jadi semua pengguna diminta masuk ulang
+  satu kali sesudah deploy. Tidak ada migrasi data session.
+
 ## Root CA Supabase (wajib sebelum build)
 
 Produksi memakai `PHOTOOPS_DB_SSLMODE=verify-full`, yang memverifikasi sertifikat **dan** nama host Session Pooler.

@@ -101,8 +101,14 @@ SELECT CASE WHEN NOT has_table_privilege('photoops_si3_app', 'transaksi_barang',
              AND NOT has_table_privilege('photoops_si3_app', 'transaksi_barang', 'DELETE')
              AND NOT has_table_privilege('photoops_si3_app', 'detail_transaksi', 'DELETE')
              AND NOT has_table_privilege('photoops_si3_app', 'riwayat_aktivitas', 'UPDATE')
-             AND has_table_privilege('photoops_si3_app', 'pengguna', 'DELETE') -- dihapus hanya bila belum dirujuk (FK), sesuai 003
-             AND has_table_privilege('photoops_si3_app', 'proyek', 'DELETE')
+             -- FIX-10 (migrasi 008): akun, proyek, unit tidak pernah dihapus aplikasi -> tanpa DELETE; SELECT/INSERT/UPDATE tetap.
+             AND NOT has_table_privilege('photoops_si3_app', 'pengguna', 'DELETE')
+             AND NOT has_table_privilege('photoops_si3_app', 'proyek', 'DELETE')
+             AND NOT has_table_privilege('photoops_si3_app', 'perlengkapan', 'DELETE')
+             AND (SELECT bool_and(has_table_privilege('photoops_si3_app', t, h)) FROM unnest(ARRAY['pengguna', 'proyek', 'perlengkapan']) t,
+                  unnest(ARRAY['SELECT', 'INSERT', 'UPDATE']) h)
+             AND has_table_privilege('photoops_si3_app', 'kebutuhan_proyek', 'DELETE') -- hapus kebutuhan/alokasi tetap dipakai aplikasi
+             AND has_table_privilege('photoops_si3_app', 'alokasi_barang', 'DELETE')
              AND has_table_privilege('photoops_si3_app', 'recheck_lapangan', 'INSERT')
              AND has_table_privilege('photoops_si3_app', 'detail_recheck_lapangan', 'INSERT')
              AND NOT has_table_privilege('photoops_si3_app', 'recheck_lapangan', 'UPDATE')
@@ -110,7 +116,7 @@ SELECT CASE WHEN NOT has_table_privilege('photoops_si3_app', 'transaksi_barang',
              AND NOT has_table_privilege('photoops_si3_app', 'detail_recheck_lapangan', 'UPDATE')
              AND NOT has_table_privilege('photoops_si3_app', 'detail_recheck_lapangan', 'DELETE')
              AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = 'photoops_si3_app')
-            THEN 'LULUS' ELSE 'GAGAL' END || '|A16 hak akses role aplikasi minimum (histori dan recheck tidak bisa diubah/dihapus, bukan superuser)';
+            THEN 'LULUS' ELSE 'GAGAL' END || '|A16 hak akses role aplikasi minimum (histori dan recheck tidak bisa diubah/dihapus; pengguna, proyek, perlengkapan tanpa DELETE; bukan superuser)';
 
 \echo '== B. Perintah yang harus ditolak database'
 

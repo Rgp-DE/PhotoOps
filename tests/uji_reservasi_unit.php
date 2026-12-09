@@ -16,6 +16,7 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_ujiru_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
 
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
 if (($argv[1] ?? '') === '--permintaan') {
@@ -30,6 +31,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -74,6 +76,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     require AKAR_UJI . '/includes/bootstrap.php';
     restore_exception_handler();
     $_SESSION['user_id'] = 1;
+    $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     try {
         if ($argv[2] === 'alokasi_studio') {
             // argv: proyek_id, kebutuhan_id, unit_id

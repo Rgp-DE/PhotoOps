@@ -17,6 +17,8 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji3a_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
+require __DIR__ . '/bantu_admin_uji.php'; // FIX-10 F-04: pembersihan DELETE data uji
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
@@ -37,6 +39,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -118,6 +121,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     restore_exception_handler();
     $jenis = $argv[2];
     $_SESSION['user_id'] = 1;
+    $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     $isi = fn (string $nama, int $pic) => ['nama' => $nama, 'klien' => 'Klien Uji', 'lokasi' => 'Malang', 'mulai' => '2026-11-25 08:00',
         'selesai' => '2026-11-25 17:00', 'deadline_persiapan' => '2026-11-24 20:00', 'status' => 'Draf', 'pic_id' => $pic, 'catatan' => ''];
     if ($jenis === 'buat_banyak') {
@@ -133,6 +137,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     } elseif (str_starts_with($jenis, 'rollback_')) {
         // pengguna_id 99999 tidak ada: INSERT riwayat_aktivitas melanggar FOREIGN KEY -> seluruh transaksi harus ROLLBACK.
         $_SESSION['user_id'] = 99999;
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
         try {
             if ($jenis === 'rollback_buat') {
                 buat_proyek($isi('UJI3A Rollback', 4), 1);
@@ -212,7 +217,7 @@ if (satu("SELECT string_agg(id || ':' || pic_id, ',' ORDER BY id) FROM proyek WH
 // anggota_proyek dan persiapan_proyek ikut terhapus (ON DELETE CASCADE). Riwayatnya tetap (log hanya ditambah).
 function bersihkan(): void
 {
-    jalankan("DELETE FROM proyek WHERE nama LIKE 'UJI3A%'");
+    jalankan_admin_uji("DELETE FROM proyek WHERE nama LIKE 'UJI3A%'"); // FIX-10 F-04: tanpa DELETE di role aplikasi
     jalankan("UPDATE pengguna SET status = 'Aktif' WHERE id = 6");
 }
 bersihkan();

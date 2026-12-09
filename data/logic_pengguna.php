@@ -163,6 +163,8 @@ const LABEL_RELASI_PENGGUNA = [
 // Kebijakan: hapus permanen akun belum diaktifkan; akun yang tidak dipakai lagi dinonaktifkan sehingga riwayatnya tetap utuh.
 // Sejak Sprint 4C seluruh pemakaian akun ada di PostgreSQL, jadi relasi_pengguna() dan FOREIGN KEY (tanpa CASCADE) sudah
 // melihat semuanya; hapus_pengguna_db() siap dipakai bila tim memutuskan mengubah konstanta ini menjadi true.
+// FIX-10 (migrasi 008): role database aplikasi tidak lagi memegang DELETE pada pengguna. Mengubah konstanta ini menjadi true
+// WAJIB disertai migrasi baru yang disetujui (GRANT DELETE ON pengguna); tanpa itu hapus_pengguna_db() gagal dengan SQLSTATE 42501.
 const HAPUS_PERMANEN_TERSEDIA = false;
 
 // Hasil: [status, daftar relasi]. Status: ok | belum_terverifikasi | dipakai | super_admin_terakhir | sudah_berubah.

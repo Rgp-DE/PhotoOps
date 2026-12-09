@@ -1165,6 +1165,7 @@ function simpan_proyek_dari_form(array $pengguna): void
 // Kebijakan: proyek tidak dihapus permanen lewat aplikasi; proyek yang tidak jadi dilaksanakan diberi status Dibatalkan
 // sehingga riwayat, serah terima, dan kode proyek tetap utuh. Sejak Sprint 4C seluruh data turunan proyek ada di PostgreSQL,
 // jadi hapus proyek tanpa transaksi bisa diaktifkan (true) bila tim memutuskan; transaksi serah terima tetap dijaga FOREIGN KEY.
+// FIX-10 (migrasi 008): role database aplikasi tidak lagi memegang DELETE pada proyek; mengaktifkannya WAJIB disertai migrasi baru.
 const HAPUS_PROYEK_TERSEDIA = false;
 
 function proyek_mendatang(int $hari = 14): array

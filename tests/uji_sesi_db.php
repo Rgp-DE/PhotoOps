@@ -62,9 +62,23 @@ if (($argv[1] ?? '') === '--sisa-kunci') {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Mode anak --gc-langsung (FIX-10 F-07): SesiPostgres::gc() dipanggil langsung dua kali TANPA session_start, sehingga GC acak
+// (peluang 1/20 saat session dimulai) tidak ikut menghapus baris dan jumlah per putaran bisa dibuktikan tepat.
+// ---------------------------------------------------------------------------------------------
+if (($argv[1] ?? '') === '--gc-langsung') {
+    define('ROOT', AKAR_UJI);
+    require AKAR_UJI . '/includes/konfigurasi.php';
+    require AKAR_UJI . '/includes/koneksi.php';
+    require AKAR_UJI . '/includes/sesi.php';
+    $h = new SesiPostgres(SESI_UMUR);
+    echo json_encode(['putaran' => [$h->gc(SESI_UMUR), $h->gc(SESI_UMUR)], 'batas' => SESI_GC_BATAS]);
+    exit;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Mode anak: proses PHP independen yang memakai session tertentu (session ID dari argumen).
 // ---------------------------------------------------------------------------------------------
-if (in_array($argv[1] ?? '', ['--anak', '--baca', '--gc', '--cookie', '--galat'], true)) {
+if (in_array($argv[1] ?? '', ['--anak', '--baca', '--gc', '--cookie', '--galat', '--kosong', '--kosongkan'], true)) {
     $mode = $argv[1];
     if ($mode === '--cookie') {
         $_SERVER['HTTPS'] = 'on';
@@ -105,8 +119,16 @@ if (in_array($argv[1] ?? '', ['--anak', '--baca', '--gc', '--cookie', '--galat']
     } elseif ($mode === '--gc') {
         echo json_encode(['terhapus' => session_gc()]);
         session_abort();
+    } elseif ($mode === '--kosong') {
+        // FIX-10 F-07: request yang tidak menyimpan apa pun di session (isi kosong) -> tidak boleh membuat baris.
+        echo json_encode(['id' => session_id(), 'isi' => $_SESSION]);
+    } elseif ($mode === '--kosongkan') {
+        // FIX-10 F-07: session yang isinya dikosongkan -> barisnya dihapus, bukan disimpan kosong.
+        $_SESSION = [];
+        echo json_encode(['id' => session_id()]);
     } else {
-        echo json_encode(['nama' => session_name(), 'param' => session_get_cookie_params(), 'strict' => ini_get('session.use_strict_mode')]);
+        echo json_encode(['nama' => session_name(), 'param' => session_get_cookie_params(), 'strict' => ini_get('session.use_strict_mode'),
+            'gc' => [ini_get('session.gc_probability'), ini_get('session.gc_divisor'), ini_get('session.gc_maxlifetime')]]);
         session_abort();
     }
     exit;
@@ -499,7 +521,8 @@ cek('S8b ID kedaluwarsa diganti ID baru', $e['sid'] !== null && $e['sid'] !== $s
 $basi = 'ujigc' . bin2hex(random_bytes(12));
 satu("INSERT INTO sesi_php (id, data, diperbarui_pada) VALUES (:i, '', now() - INTERVAL '5 hours') RETURNING 1", ['i' => $basi]);
 $gc = anak(['--gc', $e['sid']]);
-cek('S8c gc menghapus session basi', ($gc['terhapus'] ?? 0) >= 1 && !baris_ada($basi) && !baris_ada($sid), json_encode($gc));
+// FIX-10 F-07: GC acak (1/20) di session_start proses mana pun boleh lebih dulu menghapus baris basi; yang diuji hasilnya.
+cek('S8c gc (session_gc) berjalan dan session basi terhapus', is_int($gc['terhapus'] ?? null) && !baris_ada($basi) && !baris_ada($sid), json_encode($gc));
 cek('S8d gc tidak menghapus session aktif', baris_ada($e['sid']));
 
 // ---------------------------------------------------------------------------------------------
@@ -554,6 +577,85 @@ $ck = anak(['--cookie']);
 cek('S9h HTTPS: cookie __Host-photoops, Secure, HttpOnly, SameSite=Lax, path /, strict mode', ($ck['nama'] ?? '') === '__Host-photoops'
     && ($ck['param']['secure'] ?? false) && ($ck['param']['httponly'] ?? false) && ($ck['param']['samesite'] ?? '') === 'Lax'
     && ($ck['param']['path'] ?? '') === '/' && ($ck['strict'] ?? '') === '1', json_encode($ck));
+
+cek('S9k GC session (FIX-10 F-07): peluang 1/20 per request, umur 7200 detik (idle 2 jam tetap)', ($ck['gc'] ?? []) === ['1', '20', '7200'],
+    json_encode($ck['gc'] ?? null));
+
+// ---------------------------------------------------------------------------------------------
+echo "-- S13 FIX-10 F-07 penulisan session anonim dan pembersihan (GC)\n";
+$n0 = (int) satu('SELECT COUNT(*) FROM sesi_php');
+$hd = http($PA, 'HEAD', '/index.php', null);
+cek('S13a HEAD halaman masuk tanpa cookie: 200, tidak membuat baris sesi_php', $hd['status'] === 200 && (int) satu('SELECT COUNT(*) FROM sesi_php') === $n0,
+    $hd['status'] . ' ' . $n0 . '->' . satu('SELECT COUNT(*) FROM sesi_php'));
+$g = http($PA, 'GET', '/index.php', null);
+cek('S13b GET halaman masuk tetap membuat session (token CSRF login)', baris_ada($g['sid']) && token($g) !== '');
+$m13 = masuk($PA, 'budi.santoso');
+satu("UPDATE sesi_php SET diperbarui_pada = now() - INTERVAL '1 hour' WHERE id = :i RETURNING 1", ['i' => $m13['sid']]);
+$sebelum13 = isi_baris($m13['sid']);
+$hd = http($PB, 'HEAD', '/pages/dashboard-petugas.php', $m13['sid']);
+cek('S13c HEAD dengan session login: 200, session tidak ditulis/diperpanjang', $hd['status'] === 200 && isi_baris($m13['sid']) === $sebelum13);
+cek('S13d GET sesudahnya tetap login dan memperpanjang session', http($PB, 'GET', '/pages/dashboard-petugas.php', $m13['sid'])['status'] === 200
+    && isi_baris($m13['sid'])['diperbarui_pada'] !== $sebelum13['diperbarui_pada']);
+$ks = anak(['--kosong', 'ujikosong' . bin2hex(random_bytes(12))]);
+cek('S13e request yang tidak menyimpan apa pun di session tidak membuat baris', isset($ks['id']) && ($ks['isi'] ?? null) === [] && !baris_ada($ks['id']),
+    json_encode($ks));
+$sid_k = 'ujikosongkan' . bin2hex(random_bytes(10));
+satu("INSERT INTO sesi_php (id, data, diperbarui_pada) VALUES (:i, :d, now()) RETURNING 1", ['i' => $sid_k, 'd' => base64_encode('flash|a:0:{}')]);
+$kk = anak(['--kosongkan', $sid_k]);
+cek('S13f session yang isinya dikosongkan: barisnya dihapus (bukan disimpan kosong)', ($kk['id'] ?? '') === $sid_k && !baris_ada($sid_k), json_encode($kk));
+// GC per batch: hanya baris yang lewat 2 jam, paling banyak 500 per putaran, session aktif tidak tersentuh.
+$pdo->exec("INSERT INTO sesi_php (id, data, diperbarui_pada) SELECT 'ujigcb' || lpad(g::text, 20, '0'), '', now() - INTERVAL '3 hours' FROM generate_series(1, 520) g");
+$aktif13 = [];
+foreach (['1 hour 59 minutes', '30 minutes', '1 second'] as $j => $umur) {
+    $aktif13[$j] = 'ujigcaktif' . $j . bin2hex(random_bytes(8));
+    satu("INSERT INTO sesi_php (id, data, diperbarui_pada) VALUES (:i, :d, now() - CAST(:u AS interval)) RETURNING 1",
+        ['i' => $aktif13[$j], 'd' => base64_encode('x|i:1;'), 'u' => $umur]);
+}
+$basi13 = (int) satu("SELECT COUNT(*) FROM sesi_php WHERE diperbarui_pada < now() - INTERVAL '7200 seconds'");
+$gl = anak(['--gc-langsung']);
+[$gc1, $gc2] = $gl['putaran'] ?? [-1, -1];
+cek('S13g GC menghapus paling banyak 500 baris kedaluwarsa per putaran, sisanya di putaran berikutnya', $basi13 >= 520 && $gc1 === 500
+    && $gc1 + $gc2 === $basi13 && ($gl['batas'] ?? 0) === 500 && (int) satu("SELECT COUNT(*) FROM sesi_php WHERE diperbarui_pada < now() - INTERVAL '7200 seconds'") === 0,
+    "basi $basi13, gc " . json_encode($gl));
+cek('S13h session aktif (umur 1 detik s.d. 1 jam 59 menit) dan session login tidak ikut terhapus',
+    baris_ada($aktif13[0]) && baris_ada($aktif13[1]) && baris_ada($aktif13[2]) && baris_ada($m13['sid']));
+// Race GC vs request yang sedang berjalan: request membaca session yang masih sah, lalu GC menghapus barisnya (dibuat seolah
+// sudah 3 jam), lalu request menulis -> baris dibuat lagi (INSERT ... ON CONFLICT), tidak ada data yang hilang.
+$latar = anak_latar(['--anak', $m13['sid'], 'race', '2']);
+usleep(700000);
+satu("UPDATE sesi_php SET diperbarui_pada = now() - INTERVAL '3 hours' WHERE id = :i RETURNING 1", ['i' => $m13['sid']]);
+$hapus_gc = (int) satu("WITH d AS (DELETE FROM sesi_php WHERE diperbarui_pada < now() - INTERVAL '7200 seconds' RETURNING 1) SELECT COUNT(*) FROM d");
+$hr = selesai_latar($latar);
+$isi = anak(['--baca', $m13['sid']]);
+cek('S13i GC di tengah request: request yang sedang berjalan menulis ulang session-nya (user_id dan data baru utuh)', $hapus_gc >= 1
+    && isset($hr['mulai'], $isi['isi']['uji_race']) && ($isi['isi']['user_id'] ?? null) === 2, json_encode([$hapus_gc, $isi['isi'] ?? $isi]));
+$pdo->exec("DELETE FROM sesi_php WHERE id LIKE 'ujigc%'");
+
+// ---------------------------------------------------------------------------------------------
+echo "-- S14 FIX-10 F-05 sidik kata sandi di session PostgreSQL\n";
+$m14 = masuk($PA, 'rizky.p');
+$data14 = base64_decode((string) satu('SELECT data FROM sesi_php WHERE id = :i', ['i' => $m14['sid']]));
+$sidik14 = (string) satu("SELECT encode(sha256(convert_to(password_hash, 'UTF8')), 'hex') FROM pengguna WHERE username = 'rizky.p'");
+cek('S14a session login menyimpan sidik (SHA-256 hash; sama dengan rumus SQL), tanpa kata sandi/hash mentah',
+    str_contains($data14, '_sidik|s:64:"' . $sidik14 . '"') && !str_contains($data14, '$2y$') && !str_contains($data14, SANDI_DEMO), $data14);
+$sid_lama14 = 'ujilama' . bin2hex(random_bytes(12));
+satu("INSERT INTO sesi_php (id, data, diperbarui_pada) VALUES (:i, :d, now()) RETURNING 1",
+    ['i' => $sid_lama14, 'd' => base64_encode('user_id|i:2;csrf|s:32:"' . bin2hex(random_bytes(16)) . '";')]);
+$l14 = http($PB, 'GET', '/pages/dashboard-petugas.php', $sid_lama14);
+cek('S14b session lama tanpa sidik (dibuat sebelum FIX-10): dikeluarkan, ID diganti, baris lama dihapus',
+    $l14['status'] === 302 && str_ends_with($l14['lokasi'], '/index.php') && $l14['sid'] !== null && $l14['sid'] !== $sid_lama14 && !baris_ada($sid_lama14),
+    $l14['status'] . ' ' . $l14['lokasi']);
+$idx14 = http($PA, 'GET', '/index.php', $l14['sid']);
+cek('S14c pesan "Sesi Anda telah berakhir" tampil di instance lain', str_contains($idx14['html'], 'Sesi Anda telah berakhir'));
+$asli14 = (string) satu("SELECT password_hash FROM pengguna WHERE username = 'rizky.p'");
+satu("UPDATE pengguna SET password_hash = :h WHERE username = 'rizky.p' RETURNING 1", ['h' => password_hash('sandi-baru-uji-14', PASSWORD_DEFAULT)]);
+$r14 = http($PB, 'GET', '/pages/dashboard-user.php', $m14['sid']);
+cek('S14d kata sandi berubah: session PostgreSQL lama akun itu dikeluarkan di instance mana pun', $r14['status'] === 302 && str_ends_with($r14['lokasi'], '/index.php'));
+cek('S14e akun lain tetap login', http($PA, 'GET', '/pages/dashboard-petugas.php', $m13['sid'])['status'] === 200);
+$b14 = masuk($PA, 'rizky.p', 'sandi-baru-uji-14');
+cek('S14f login dengan kata sandi baru berhasil di session PostgreSQL', str_ends_with($b14['kirim']['lokasi'], '/pages/dashboard-user.php')
+    && http($PB, 'GET', '/pages/dashboard-user.php', $b14['sid'])['status'] === 200);
+satu("UPDATE pengguna SET password_hash = :h WHERE username = 'rizky.p' RETURNING 1", ['h' => $asli14]);
 
 // ---------------------------------------------------------------------------------------------
 // Bersihkan baris session yang dibuat uji ini.

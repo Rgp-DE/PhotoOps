@@ -12,6 +12,7 @@
 if (PHP_SAPI !== 'cli') {
     exit;
 }
+require_once __DIR__ . '/bantu_admin_uji.php';
 
 // FIX-05 reservasi eksklusif: syarat SQL (alias unit "u") untuk unit yang tidak sedang dipinjam dan tidak terikat
 // reservasi aktif, sama dengan ikatan_unit_db() di aplikasi. Data contoh memesan sebagian besar unit, jadi data uji
@@ -72,5 +73,6 @@ function arsipkan_proyek_uji(string $awalan): void
                   WHERE kebutuhan_id IN (SELECT id FROM kebutuhan_proyek WHERE proyek_id = :p)", ['p' => $p['id']]);
         jalankan("UPDATE proyek SET nama = 'ARSIP-UJI ' || kode, status = 'Dibatalkan' WHERE id = :p", ['p' => $p['id']]);
     }
-    jalankan('DELETE FROM proyek WHERE nama LIKE :n', ['n' => $awalan . '%']);
+    // FIX-10 F-04: role aplikasi tidak punya DELETE pada proyek (migrasi 008); pembersihan data uji lewat koneksi admin uji.
+    jalankan_admin_uji('DELETE FROM proyek WHERE nama LIKE :n', ['n' => $awalan . '%']);
 }

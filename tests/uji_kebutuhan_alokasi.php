@@ -16,6 +16,7 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji3c_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
@@ -32,6 +33,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -116,6 +118,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     $jenis = $argv[2];
     $a = array_map('intval', array_slice($argv, 3));
     $_SESSION['user_id'] = 1;
+    $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     $studio = fn (int $unit) => ['sumber' => 'Studio', 'perlengkapan_id' => $unit, 'nama_barang' => '', 'vendor' => '', 'pemilik_id' => null,
         'jumlah' => 1, 'status' => 'Dikonfirmasi', 'catatan' => ''];
     $rental = fn (int $jumlah) => ['sumber' => 'Rental', 'perlengkapan_id' => null, 'nama_barang' => 'UJI3C Sewa Paralel', 'vendor' => 'Vendor Uji',
@@ -149,6 +152,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     } elseif (str_starts_with($jenis, 'rb_')) {
         // pengguna_id 99999 tidak ada: INSERT riwayat_aktivitas melanggar FOREIGN KEY -> seluruh transaksi harus ROLLBACK.
         $_SESSION['user_id'] = 99999;
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
         try {
             if ($jenis === 'rb_kebutuhan_tambah') {
                 simpan_kebutuhan($a[0], 0, ['nama' => 'UJI3C Rollback', 'acuan' => '', 'kategori_id' => 1, 'jumlah' => 1]);

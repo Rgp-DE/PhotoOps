@@ -1144,6 +1144,30 @@ button.tautan-kecil:focus-visible {
   transition: width 0.2s ease;
 }
 
+/* FIX-10 F-06: lebar bilah progres lewat atribut data-lebar (0-100), bukan atribut style inline, agar Content-Security-Policy
+   tidak perlu style-src 'unsafe-inline'. Perubahan langsung di browser (checklist persiapan, recheck) tetap lewat element.style (CSSOM). */
+.bilah-isi[data-lebar="0"]{width:0%} .bilah-isi[data-lebar="1"]{width:1%} .bilah-isi[data-lebar="2"]{width:2%} .bilah-isi[data-lebar="3"]{width:3%} .bilah-isi[data-lebar="4"]{width:4%}
+.bilah-isi[data-lebar="5"]{width:5%} .bilah-isi[data-lebar="6"]{width:6%} .bilah-isi[data-lebar="7"]{width:7%} .bilah-isi[data-lebar="8"]{width:8%} .bilah-isi[data-lebar="9"]{width:9%}
+.bilah-isi[data-lebar="10"]{width:10%} .bilah-isi[data-lebar="11"]{width:11%} .bilah-isi[data-lebar="12"]{width:12%} .bilah-isi[data-lebar="13"]{width:13%} .bilah-isi[data-lebar="14"]{width:14%}
+.bilah-isi[data-lebar="15"]{width:15%} .bilah-isi[data-lebar="16"]{width:16%} .bilah-isi[data-lebar="17"]{width:17%} .bilah-isi[data-lebar="18"]{width:18%} .bilah-isi[data-lebar="19"]{width:19%}
+.bilah-isi[data-lebar="20"]{width:20%} .bilah-isi[data-lebar="21"]{width:21%} .bilah-isi[data-lebar="22"]{width:22%} .bilah-isi[data-lebar="23"]{width:23%} .bilah-isi[data-lebar="24"]{width:24%}
+.bilah-isi[data-lebar="25"]{width:25%} .bilah-isi[data-lebar="26"]{width:26%} .bilah-isi[data-lebar="27"]{width:27%} .bilah-isi[data-lebar="28"]{width:28%} .bilah-isi[data-lebar="29"]{width:29%}
+.bilah-isi[data-lebar="30"]{width:30%} .bilah-isi[data-lebar="31"]{width:31%} .bilah-isi[data-lebar="32"]{width:32%} .bilah-isi[data-lebar="33"]{width:33%} .bilah-isi[data-lebar="34"]{width:34%}
+.bilah-isi[data-lebar="35"]{width:35%} .bilah-isi[data-lebar="36"]{width:36%} .bilah-isi[data-lebar="37"]{width:37%} .bilah-isi[data-lebar="38"]{width:38%} .bilah-isi[data-lebar="39"]{width:39%}
+.bilah-isi[data-lebar="40"]{width:40%} .bilah-isi[data-lebar="41"]{width:41%} .bilah-isi[data-lebar="42"]{width:42%} .bilah-isi[data-lebar="43"]{width:43%} .bilah-isi[data-lebar="44"]{width:44%}
+.bilah-isi[data-lebar="45"]{width:45%} .bilah-isi[data-lebar="46"]{width:46%} .bilah-isi[data-lebar="47"]{width:47%} .bilah-isi[data-lebar="48"]{width:48%} .bilah-isi[data-lebar="49"]{width:49%}
+.bilah-isi[data-lebar="50"]{width:50%} .bilah-isi[data-lebar="51"]{width:51%} .bilah-isi[data-lebar="52"]{width:52%} .bilah-isi[data-lebar="53"]{width:53%} .bilah-isi[data-lebar="54"]{width:54%}
+.bilah-isi[data-lebar="55"]{width:55%} .bilah-isi[data-lebar="56"]{width:56%} .bilah-isi[data-lebar="57"]{width:57%} .bilah-isi[data-lebar="58"]{width:58%} .bilah-isi[data-lebar="59"]{width:59%}
+.bilah-isi[data-lebar="60"]{width:60%} .bilah-isi[data-lebar="61"]{width:61%} .bilah-isi[data-lebar="62"]{width:62%} .bilah-isi[data-lebar="63"]{width:63%} .bilah-isi[data-lebar="64"]{width:64%}
+.bilah-isi[data-lebar="65"]{width:65%} .bilah-isi[data-lebar="66"]{width:66%} .bilah-isi[data-lebar="67"]{width:67%} .bilah-isi[data-lebar="68"]{width:68%} .bilah-isi[data-lebar="69"]{width:69%}
+.bilah-isi[data-lebar="70"]{width:70%} .bilah-isi[data-lebar="71"]{width:71%} .bilah-isi[data-lebar="72"]{width:72%} .bilah-isi[data-lebar="73"]{width:73%} .bilah-isi[data-lebar="74"]{width:74%}
+.bilah-isi[data-lebar="75"]{width:75%} .bilah-isi[data-lebar="76"]{width:76%} .bilah-isi[data-lebar="77"]{width:77%} .bilah-isi[data-lebar="78"]{width:78%} .bilah-isi[data-lebar="79"]{width:79%}
+.bilah-isi[data-lebar="80"]{width:80%} .bilah-isi[data-lebar="81"]{width:81%} .bilah-isi[data-lebar="82"]{width:82%} .bilah-isi[data-lebar="83"]{width:83%} .bilah-isi[data-lebar="84"]{width:84%}
+.bilah-isi[data-lebar="85"]{width:85%} .bilah-isi[data-lebar="86"]{width:86%} .bilah-isi[data-lebar="87"]{width:87%} .bilah-isi[data-lebar="88"]{width:88%} .bilah-isi[data-lebar="89"]{width:89%}
+.bilah-isi[data-lebar="90"]{width:90%} .bilah-isi[data-lebar="91"]{width:91%} .bilah-isi[data-lebar="92"]{width:92%} .bilah-isi[data-lebar="93"]{width:93%} .bilah-isi[data-lebar="94"]{width:94%}
+.bilah-isi[data-lebar="95"]{width:95%} .bilah-isi[data-lebar="96"]{width:96%} .bilah-isi[data-lebar="97"]{width:97%} .bilah-isi[data-lebar="98"]{width:98%} .bilah-isi[data-lebar="99"]{width:99%}
+.bilah-isi[data-lebar="100"]{width:100%}
+
 .bilah-tinta {
   background: var(--ink);
 }
