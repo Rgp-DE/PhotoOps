@@ -13,7 +13,7 @@ ada di **schema privat `photoops`**, yang tidak dimasukkan ke *Exposed schemas* 
 | `02_skema.sql` | 17 tabel (16 bisnis + `sesi_php`), sequence, view, hak akses; memakai `../001_schema.sql`, `../sesi_php.sql`, `hak_akses_supabase.sql` | Ya |
 | `03_seed_demo.sql` | Data demo dari `../002_seed_demo.sql` (bukan salinan database development) | Ya |
 | `buat_sandi_demo.php` | Password acak untuk 7 akun demo; hanya hash yang dikirim ke database | Ya (lewat psql) |
-| `05_verifikasi.sql` | 15 pemeriksaan akhir | Tidak (read-only) |
+| `05_verifikasi.sql` | 22 pemeriksaan akhir (struktur, hak akses, data, migrasi 006–008) | Tidak (read-only) |
 | `uji_pdo_pooler.php` | Uji koneksi PDO aplikasi lewat Session Pooler sebagai `photoops_app` | Tidak (semua transaksi di-ROLLBACK) |
 | `99_rollback.sql` | Menghapus schema `photoops` dan role aplikasi | Ya (destruktif, wajib konfirmasi) |
 
@@ -69,7 +69,7 @@ verifikasinya sesuai.
 | 3 | `Invoke-LangkahPsql 'Langkah 3' @('-f','database/supabase/03_seed_demo.sql')` | Status → `Data pengguna : 7 akun`, `Sandi seed lama : 7` (normal sebelum langkah 4) |
 | 4 | lihat **Langkah 4** di bawah | Status → `Sandi seed lama : 0 akun` |
 | 5 | `Invoke-LangkahPsql 'Langkah 5' @('-c','\password photoops_app')` | lihat **Langkah 5** di bawah (uji login role aplikasi) |
-| 6 | `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` | 15 baris `OK`, lalu `Verifikasi selesai: semua pemeriksaan OK.` |
+| 6 | `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` | 22 baris `OK`, lalu `Verifikasi selesai: semua pemeriksaan OK.` |
 | 7 | lihat **Langkah 7** di bawah | `OK: koneksi PDO lewat Session Pooler kompatibel.` |
 
 ### Langkah 4: password akun demo
@@ -124,6 +124,45 @@ Skrip membuka tiga koneksi berturut-turut, seperti tiga request PHP, lalu memeri
 
 Bila ada statement yang tertinggal, berarti pooler tidak mereset sesi dan nama statement PDO bisa bentrok. Catat
 hasilnya untuk perubahan koneksi di Phase 2B.
+
+## Migrasi lanjutan (006–008)
+
+Instalasi baru dari langkah 0–7 sudah memuat hasil migrasi 006, 007, dan 008 (skema dan `hak_akses_supabase.sql`).
+Database yang dibuat sebelumnya dinaikkan dengan berkas di `database/migrasi/` **secara berurutan**. Setiap migrasi
+berjalan dalam satu transaksi, memeriksa prasyaratnya sendiri, dan menolak berjalan dua kali.
+
+| Migrasi | Isi | Rollback |
+| --- | --- | --- |
+| `006_kehilangan_perlengkapan.sql` | Kolom penyelesaian insiden dan saldo kehilangan | `006_..._rollback.sql` |
+| `007_recheck_lapangan.sql` | Tabel recheck lapangan dan aksi riwayatnya | `007_..._rollback.sql` |
+| `008_security_hardening.sql` | **Hanya ACL**: mencabut DELETE role aplikasi pada `pengguna`, `proyek`, `perlengkapan` | `008_..._rollback.sql` |
+
+### Migrasi 008 (FIX-10, least privilege)
+
+Aplikasi tidak pernah menghapus akun, proyek, atau unit (semuanya dinonaktifkan/dibatalkan), jadi hak DELETE itu hanya
+memperbesar dampak bila kode aplikasi disalahgunakan. Migrasi 008:
+
+- mendeteksi schema (`photoops` di Supabase, `public` di lokal) dan role aplikasi (satu-satunya pemegang INSERT di
+  `riwayat_aktivitas` selain pemilik), lalu menolak bila role itu pemilik tabel atau berhak istimewa;
+- memastikan migrasi 007 sudah ada dan kondisi awalnya persis seperti yang diharapkan (DELETE langsung masih ada,
+  SELECT/INSERT/UPDATE ada, PUBLIC tanpa hak);
+- menjalankan `REVOKE DELETE ON pengguna, proyek, perlengkapan` saja, dengan `lock_timeout` 5 detik;
+- membandingkan ACL semua objek lain sebelum dan sesudahnya; bila ada yang berubah, transaksi dibatalkan.
+
+Tidak ada perubahan struktur, data, RLS, pemilik, sequence, maupun tabel lain. `REVOKE` hanya memperbarui katalog dan
+tidak menunggu kunci tabel, jadi aman dijalankan saat aplikasi aktif.
+
+Urutan (Production hanya dengan persetujuan terpisah):
+
+1. Backup terverifikasi (`pg_dump` + uji restore) sesuai prosedur sebelum migrasi.
+2. Jalankan `database/migrasi/008_security_hardening.sql` sebagai `postgres`. Hasil benar: `NOTICE: Migrasi 008 selesai …`.
+3. `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` → 22 baris `OK`. Pemeriksaan
+   `migrasi 008` hanya OK sesudah langkah 2; sebelum itu memang `GAGAL`.
+4. Uji aplikasi: login tiga peran, ubah data pengguna/proyek/unit (UPDATE tetap jalan).
+
+Rollback (`008_security_hardening_rollback.sql`) hanya memberi kembali `DELETE` pada tiga tabel itu, bukan `GRANT ALL`,
+dan **membuka kembali risiko** yang ditutup migrasi 008. Pakai hanya bila ada fitur penghapusan permanen yang
+disetujui dan tidak bisa menunggu migrasi baru. Rollback menolak berjalan bila 008 belum diterapkan.
 
 ## Pemeriksaan kegagalan
 

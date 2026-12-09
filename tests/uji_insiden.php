@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji4c_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
 
 if (($argv[1] ?? '') === '--permintaan') {
     $r = json_decode(stream_get_contents(STDIN), true);
@@ -28,6 +29,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -100,6 +102,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     $jenis = $argv[2];
     $arg = array_slice($argv, 3);
     $_SESSION['user_id'] = 2;
+    $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     $kini = date('Y-m-d H:i', strtotime(sekarang()));
     try {
         if ($jenis === 'lapor') {
@@ -126,6 +129,7 @@ if (($argv[1] ?? '') === '--fungsi') {
         } elseif ($jenis === 'rb_status') {
             // Pengguna sesi 99999 tidak ada: INSERT riwayat (langkah terakhir) melanggar FOREIGN KEY -> ROLLBACK.
             $_SESSION['user_id'] = 99999;
+            $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
             ubah_status_insiden((int) $arg[0], $arg[1], $arg[2] ?? '');
             echo json_encode(['status' => 'TANPA_GALAT']);
         }
@@ -631,8 +635,8 @@ $h = minta('sesiLama', SA, $P, ['tab' => 'insiden']);
 $s = json_decode(anak(['--periksa-sesi', 'sesiLama']), true);
 cek('I19a insiden buatan session lama tidak tampil; salinan session dibuang', bersih($h) && !str_contains($h['html'], 'INS-SESI') && !in_array('db', $s['kunci'] ?? ['db'], true));
 $h = minta('admin', SA, $P, ['tab' => 'insiden'], form_insiden(['perlengkapan_id' => (string) $U4['id'], 'deskripsi' => 'UJI4C cek session']));
-cek('I19b membuat insiden tidak menulis data bisnis ke session (hanya user_id/csrf/flash/_form)',
-    !array_diff($h['kunci_sesi'] ?? ['db'], ['user_id', 'csrf', 'flash', '_form']) && insiden('i.deskripsi', 'UJI4C cek session') !== null, json_encode($h['kunci_sesi'] ?? []));
+cek('I19b membuat insiden tidak menulis data bisnis ke session (hanya user_id/_sidik/csrf/flash/_form)',
+    !array_diff($h['kunci_sesi'] ?? ['db'], ['user_id', '_sidik', 'csrf', 'flash', '_form']) && insiden('i.deskripsi', 'UJI4C cek session') !== null, json_encode($h['kunci_sesi'] ?? []));
 
 echo "\n== I20 Frontend dan integrasi\n";
 $masalah = [];

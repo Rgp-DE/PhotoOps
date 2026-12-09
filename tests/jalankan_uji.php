@@ -17,7 +17,7 @@ const DB_UJI = 'photoops_si3_test';
 // uji_inventaris harus pertama: ia mensyaratkan data contoh asli (23 unit). Suite lain membersihkan/mengarsipkan data ujinya sendiri.
 const URUTAN = ['cek_koneksi_db', 'uji_inventaris', 'uji_proyek', 'uji_preset', 'uji_kebutuhan_alokasi', 'uji_serah_terima',
     'uji_persiapan', 'uji_insiden', 'uji_jadwal_proyek', 'uji_dashboard', 'uji_reservasi_unit', 'uji_kehilangan', 'uji_pic_proyek',
-    'uji_recheck_lapangan', 'uji_kalender'];
+    'uji_recheck_lapangan', 'uji_kalender', 'uji_keamanan'];
 
 $akar = dirname(__DIR__);
 $arg = array_slice($argv, 1);

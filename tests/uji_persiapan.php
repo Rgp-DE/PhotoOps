@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji4b_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
@@ -31,6 +32,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -106,6 +108,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     $pid = (int) ($argv[3] ?? 0);
     $arg = array_slice($argv, 4);
     $_SESSION['user_id'] = 2;
+    $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     $kini = date('Y-m-d H:i', strtotime(sekarang()));
     try {
         if ($jenis === 'konfirmasi') {
@@ -138,6 +141,7 @@ if (($argv[1] ?? '') === '--fungsi') {
         } elseif (str_starts_with($jenis, 'rb_')) {
             // Pengguna sesi 99999 tidak ada: INSERT riwayat_aktivitas (langkah terakhir) melanggar FOREIGN KEY -> ROLLBACK.
             $_SESSION['user_id'] = 99999;
+            $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
             if ($jenis === 'rb_konfirmasi') {
                 konfirmasi_persiapan($pid, 2);
             } elseif ($jenis === 'rb_checklist') {

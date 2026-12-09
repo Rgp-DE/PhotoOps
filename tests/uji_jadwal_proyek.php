@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_ujijd_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
 
 // Mode anak: satu request halaman, hasilnya dicetak sebagai JSON.
 if (($argv[1] ?? '') === '--permintaan') {
@@ -29,6 +30,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -75,6 +77,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     restore_exception_handler();
     $jenis = $argv[2];
     $_SESSION['user_id'] = 1;
+    $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     try {
         if ($jenis === 'jadwal' || $jenis === 'rb_jadwal') {
             // argv: proyek_id, mulai, selesai, deadline (format Y-m-d H:i)
@@ -83,6 +86,7 @@ if (($argv[1] ?? '') === '--fungsi') {
                 'deadline_persiapan' => $argv[6], 'status' => $p['status'], 'pic_id' => $p['pic_id'], 'catatan' => $p['catatan']];
             if ($jenis === 'rb_jadwal') {
                 $_SESSION['user_id'] = 99999; // INSERT riwayat (langkah terakhir) melanggar FOREIGN KEY -> seluruh transaksi ROLLBACK.
+                $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
             }
             echo json_encode(ubah_proyek((int) $argv[3], $isi)['status']);
         } elseif ($jenis === 'alokasi_studio') {

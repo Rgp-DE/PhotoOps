@@ -2,7 +2,11 @@
 require __DIR__ . '/includes/bootstrap.php';
 
 // Hash pembanding untuk username yang tidak ada, agar waktu proses dan pesannya sama dengan password salah.
-const HASH_PEMBANDING = '$2y$10$FVvRPR8lPBnziToeErCipOcUMNq25Y0jBln9Ozr7aTymUpyljNQn2';
+// FIX-10 F-02: algoritma dan cost WAJIB sama dengan hash akun asli (password_hash(PASSWORD_DEFAULT) = bcrypt cost 12 di
+// PHP 8.4). Hash cost 10 sebelumnya diverifikasi ~4x lebih cepat sehingga keberadaan username terbaca dari waktu respons.
+// Konstanta tetap (bukan dibuat ulang tiap request); kata sandi asalnya acak dan tidak disimpan. tests/uji_keamanan.php
+// memeriksa kesetaraannya dengan PASSWORD_DEFAULT, sehingga perubahan cost bawaan PHP ikut terdeteksi.
+const HASH_PEMBANDING = '$2y$12$clS7M35H6/u7T36RJj9xPuXFECHrehuLsLJGAg2fyItNvgSr86386';
 
 if (!is_post()) {
     arahkan('index.php');
@@ -46,8 +50,8 @@ if ($galat) {
     arahkan('index.php');
 }
 
-// Login berhasil: ganti ID session, simpan user_id saja (tanpa password/hash/peran).
+// Login berhasil: ganti ID session, simpan user_id dan sidik kata sandi (tanpa password/hash/peran), lihat ikat_sesi_login().
 session_regenerate_id(true);
 unset($_SESSION['csrf'], $_SESSION['_form'], $_SESSION['_sandi_sementara']);
-$_SESSION['user_id'] = $pengguna['id'];
+ikat_sesi_login($pengguna);
 arahkan(beranda($pengguna['peran']));

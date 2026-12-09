@@ -12,12 +12,28 @@ function base_url(): string
     if ($base !== null) {
         return $base;
     }
-    $berkas = str_replace('\\', '/', (string) realpath($_SERVER['SCRIPT_FILENAME'] ?? ''));
-    $akar = str_replace('\\', '/', ROOT);
-    $relatif = substr($berkas, strlen($akar));
+    $relatif = berkas_skrip_relatif();
     $skrip = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
-    $base = rtrim(substr($skrip, 0, max(0, strlen($skrip) - strlen($relatif))), '/');
+    // FIX-10 F-01: base hanya diambil bila SCRIPT_NAME memang berakhiran path berkas skrip di bawah ROOT, dan hasilnya hanya
+    // boleh kosong (aplikasi di root domain) atau path bersih "/folder[/subfolder]". Bentuk lain ("//host", backslash,
+    // ".."/".", karakter kontrol, persen-encoding, skrip di luar ROOT) bisa membuat header Location keluar dari origin, jadi
+    // diganti root.
+    $base = $relatif !== null && str_ends_with($skrip, '/' . $relatif) ? rtrim(substr($skrip, 0, -strlen($relatif) - 1), '/') : '';
+    if ($base !== '' && (!preg_match('#^(/[A-Za-z0-9._~-]+)+$#D', $base) || preg_match('#/\.{1,2}(/|$)#', $base))) {
+        $base = '';
+    }
     return $base;
+}
+
+// Path berkas skrip yang sedang dijalankan, relatif terhadap ROOT ("pages/proyek.php"), atau null bila di luar ROOT atau
+// namanya tidak lazim. Diambil dari SCRIPT_FILENAME (path berkas di server), bukan dari URL kiriman klien.
+function berkas_skrip_relatif(): ?string
+{
+    $berkas = str_replace('\\', '/', (string) realpath($_SERVER['SCRIPT_FILENAME'] ?? ''));
+    $akar = str_replace('\\', '/', ROOT) . '/';
+    $di_akar = PHP_OS_FAMILY === 'Windows' ? strncasecmp($berkas, $akar, strlen($akar)) === 0 : str_starts_with($berkas, $akar);
+    $relatif = $di_akar ? substr($berkas, strlen($akar)) : '';
+    return preg_match('#^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.php$#D', $relatif) ? $relatif : null;
 }
 
 function url(string $jalur = ''): string
@@ -38,10 +54,25 @@ function arahkan(string $jalur): void
     exit;
 }
 
+// Kembali ke halaman yang sedang diproses (POST-redirect-GET, juga sesudah CSRF/izin ditolak).
 function muat_ulang(): void
 {
-    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? url()));
+    header('Location: ' . url_halaman_ini());
     exit;
+}
+
+// FIX-10 F-01: tujuan muat_ulang() disusun dari berkas skrip yang benar-benar dijalankan server (SCRIPT_FILENAME, di bawah
+// ROOT) dan parameter $_GET yang di-encode ulang, BUKAN dari REQUEST_URI kiriman klien. Hasilnya selalu path internal
+// "/<base>/<berkas>.php?..." di origin yang sama (tanpa host, tanpa "//", tanpa backslash atau karakter kontrol). Query
+// yang sah (id, tab, bulan, tanggal, saringan) tetap dibawa. Bila berkas tidak bisa dipastikan, kembali ke halaman awal.
+function url_halaman_ini(): string
+{
+    $relatif = berkas_skrip_relatif();
+    if ($relatif === null) {
+        return url();
+    }
+    $q = http_build_query($_GET, '', '&', PHP_QUERY_RFC3986);
+    return url($relatif) . ($q === '' ? '' : '?' . $q);
 }
 
 function is_post(): bool
@@ -376,7 +407,8 @@ function persen(int $bagian, int $total): int
 function bilah(int $nilai, string $warna = 'tinta'): string
 {
     $nilai = max(0, min(100, $nilai));
-    return '<span class="bilah"><span class="bilah-isi bilah-' . e($warna) . '" style="width:' . $nilai . '%"></span></span>';
+    // FIX-10 F-06: lebar lewat data-lebar + aturan CSS (assets/css/app.css), tanpa atribut style inline (CSP style-src ketat).
+    return '<span class="bilah"><span class="bilah-isi bilah-' . e($warna) . '" data-lebar="' . $nilai . '"></span></span>';
 }
 
 function waktu_input(string $waktu): string

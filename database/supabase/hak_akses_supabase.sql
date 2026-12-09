@@ -8,17 +8,17 @@ BEGIN;
 REVOKE ALL ON ALL TABLES IN SCHEMA photoops FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA photoops FROM PUBLIC;
 
--- Data yang dikelola penuh lewat aplikasi, termasuk dihapus
--- (hapus proyek, kebutuhan, alokasi, anggota tim, preset, dan unit yang belum pernah dipakai).
+-- Data yang dikelola penuh lewat aplikasi, termasuk dihapus (kebutuhan, alokasi, anggota tim, preset dan isinya).
 GRANT SELECT, INSERT, UPDATE, DELETE ON
-    photoops.proyek, photoops.anggota_proyek, photoops.preset_perlengkapan, photoops.detail_preset,
-    photoops.kebutuhan_proyek, photoops.alokasi_barang, photoops.perlengkapan
+    photoops.anggota_proyek, photoops.preset_perlengkapan, photoops.detail_preset,
+    photoops.kebutuhan_proyek, photoops.alokasi_barang
 TO :"app_role";
 
 -- Data yang diubah tetapi tidak dihapus lewat aplikasi; kategori hanya diperbarui nomor_terakhir-nya.
-GRANT SELECT, INSERT, UPDATE ON photoops.pengguna, photoops.persiapan_proyek, photoops.laporan_insiden TO :"app_role";
--- Akun pengguna boleh dihapus hanya bila belum dirujuk data lain; FOREIGN KEY (tanpa CASCADE) menolak sisanya.
-GRANT DELETE ON photoops.pengguna TO :"app_role";
+-- FIX-10 (migrasi 008): tanpa DELETE pada pengguna, proyek, perlengkapan. Akun dinonaktifkan, proyek dibatalkan, unit
+-- dinonaktifkan; aplikasi tidak pernah menghapusnya, jadi hak DELETE hanya memperbesar dampak bila kredensial bocor.
+GRANT SELECT, INSERT, UPDATE ON photoops.pengguna, photoops.proyek, photoops.perlengkapan,
+    photoops.persiapan_proyek, photoops.laporan_insiden TO :"app_role";
 GRANT SELECT, UPDATE ON photoops.kategori_perlengkapan TO :"app_role";
 
 -- Histori serah terima dan log aktivitas: hanya boleh ditambah, tidak boleh diubah atau dihapus.

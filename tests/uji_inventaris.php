@@ -17,6 +17,7 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_uji_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
 
 // ---------------------------------------------------------------------------------------------
 // Mode anak: menjalankan satu request halaman, lalu mencetak hasilnya sebagai JSON.
@@ -33,6 +34,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -114,6 +116,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     $jenis = $argv[2];
     if ($jenis === 'tambah_banyak') {
         $_SESSION['user_id'] = 2;
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
         $kode = [];
         for ($i = 0; $i < (int) $argv[3]; $i++) {
             $kode[] = tambah_unit(5, ['nama' => 'SD Card Uji Bersamaan', 'merek' => 'SanDisk', 'kondisi' => 'Baik', 'status_aktif' => 'Aktif', 'catatan' => '']);
@@ -122,6 +125,7 @@ if (($argv[1] ?? '') === '--fungsi') {
     } elseif ($jenis === 'rollback_tambah' || $jenis === 'rollback_ubah') {
         // pengguna_id 99999 tidak ada: INSERT riwayat_aktivitas melanggar FOREIGN KEY -> transaksi harus ROLLBACK.
         $_SESSION['user_id'] = 99999;
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
         try {
             if ($jenis === 'rollback_tambah') {
                 tambah_unit(1, ['nama' => 'Kamera Rollback', 'merek' => 'Uji', 'kondisi' => 'Baik', 'status_aktif' => 'Aktif', 'catatan' => '']);
@@ -142,6 +146,7 @@ if (($argv[1] ?? '') === '--fungsi') {
         // Sejak Sprint 4A serah terima ada di PostgreSQL dan pengembalian selalu lewat catat_pengembalian() (transaksi +
         // pemulihan session), jadi kedua varian memakai jalur itu.
         $_SESSION['user_id'] = 2;
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
         $trx_awal = count(semua_transaksi());
         $insiden_awal = count(semua_insiden());
         $proyek = cari_proyek(7);

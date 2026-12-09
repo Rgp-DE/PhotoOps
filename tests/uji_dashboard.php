@@ -15,6 +15,8 @@ if (PHP_SAPI !== 'cli') {
 define('AKAR_UJI', dirname(__DIR__));
 define('FOLDER_SESI', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'photoops_ujidb_sesi');
 require __DIR__ . '/tanggal_uji.php';
+require __DIR__ . '/bantu_sidik_uji.php'; // FIX-10 F-05: sidik kata sandi untuk session uji
+require __DIR__ . '/bantu_admin_uji.php'; // FIX-10 F-04: pembersihan DELETE data uji
 
 if (($argv[1] ?? '') === '--permintaan') {
     $r = json_decode(stream_get_contents(STDIN), true);
@@ -28,6 +30,7 @@ if (($argv[1] ?? '') === '--permintaan') {
         unset($_SESSION['user_id']);
     } else {
         $_SESSION['user_id'] = $r['user_id'];
+        $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
     }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -115,7 +118,7 @@ function bersihkan(): void
     foreach ($kondisi_asal as $id => $kondisi) {
         jalankan('UPDATE perlengkapan SET kondisi = :k WHERE id = :id', ['k' => $kondisi, 'id' => $id]);
     }
-    jalankan("DELETE FROM pengguna WHERE username = 'ujidb.kosong' AND NOT EXISTS (SELECT 1 FROM riwayat_aktivitas WHERE pengguna_id = pengguna.id)");
+    jalankan_admin_uji("DELETE FROM pengguna WHERE username = 'ujidb.kosong' AND NOT EXISTS (SELECT 1 FROM riwayat_aktivitas WHERE pengguna_id = pengguna.id)");
 }
 bersihkan();
 register_shutdown_function('bersihkan');
@@ -335,7 +338,7 @@ $id_kosong = (int) satu("SELECT id FROM pengguna WHERE username = 'ujidb.kosong'
 $hk = minta('kosong', $id_kosong, 'pages/dashboard-user.php');
 cek('D06a User tanpa proyek: status kosong "Belum ada jadwal" dan "Tidak ada barang pribadi", tanpa galat', bersih($hk) && str_contains($hk['html'], 'Belum ada jadwal')
     && str_contains($hk['html'], 'Tidak ada barang pribadi') && !preg_match('/PRJ-\d{3,}/', strip_tags($hk['html'])));
-jalankan("DELETE FROM pengguna WHERE id = :id", ['id' => $id_kosong]);
+jalankan_admin_uji("DELETE FROM pengguna WHERE id = :id", ['id' => $id_kosong]);
 
 echo "\n== D07 Perubahan data tercermin setelah refresh (browser lain)\n";
 // Unit Baik yang tidak sedang keluar; kondisinya dipulihkan saat pembersihan.

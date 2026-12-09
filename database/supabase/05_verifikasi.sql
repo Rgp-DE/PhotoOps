@@ -5,6 +5,7 @@
 -- FIX-06 (migrasi 006): +1 FK (laporan_insiden.diselesaikan_oleh), +2 CHECK (laporan_insiden.hasil, ck_insiden_kehilangan).
 -- FIX-08 (migrasi 007): +2 tabel (recheck_lapangan, detail_recheck_lapangan), +2 sequence identity, +4 FK, +2 UNIQUE, +3 CHECK,
 -- +5 index (2 PK, 2 UNIQUE, idx_detail_recheck_alokasi). CHECK aksi riwayat diganti (jumlah tetap).
+-- FIX-10 (migrasi 008): hanya hak akses. Role aplikasi tanpa DELETE pada pengguna, proyek, perlengkapan; jumlah objek tetap.
 
 \set ON_ERROR_STOP on
 \if :{?app_role}
@@ -67,10 +68,16 @@ BEGIN
                 has_table_privilege(app, 'photoops.riwayat_aktivitas', 'INSERT') AND NOT has_table_privilege(app, 'photoops.riwayat_aktivitas', 'UPDATE')
                 AND NOT has_table_privilege(app, 'photoops.riwayat_aktivitas', 'DELETE') AND NOT has_table_privilege(app, 'photoops.transaksi_barang', 'DELETE')
                 AND NOT has_table_privilege(app, 'photoops.detail_transaksi', 'UPDATE'), ''),
-            ('hak tabel inti dan sesi_php sesuai', has_table_privilege(app, 'photoops.proyek', 'DELETE')
-                AND has_table_privilege(app, 'photoops.pengguna', 'DELETE') AND NOT has_table_privilege(app, 'photoops.kategori_perlengkapan', 'INSERT')
+            ('hak tabel inti dan sesi_php sesuai', has_table_privilege(app, 'photoops.kebutuhan_proyek', 'DELETE')
+                AND has_table_privilege(app, 'photoops.alokasi_barang', 'DELETE') AND NOT has_table_privilege(app, 'photoops.kategori_perlengkapan', 'INSERT')
                 AND has_table_privilege(app, 'photoops.sesi_php', 'DELETE') AND has_table_privilege(app, 'photoops.v_saldo_alokasi', 'SELECT')
                 AND has_sequence_privilege(app, 'photoops.seq_kode_insiden', 'USAGE'), ''),
+            -- FIX-10 (migrasi 008): akun, proyek, dan unit tidak pernah dihapus aplikasi (dinonaktifkan/dibatalkan).
+            ('migrasi 008: tanpa DELETE pada pengguna, proyek, perlengkapan (SELECT/INSERT/UPDATE tetap)',
+                NOT has_table_privilege(app, 'photoops.pengguna', 'DELETE') AND NOT has_table_privilege(app, 'photoops.proyek', 'DELETE')
+                AND NOT has_table_privilege(app, 'photoops.perlengkapan', 'DELETE')
+                AND (SELECT bool_and(has_table_privilege(app, 'photoops.' || t, h)) FROM unnest(ARRAY['pengguna', 'proyek', 'perlengkapan']) t,
+                     unnest(ARRAY['SELECT', 'INSERT', 'UPDATE']) h), ''),
             ('tidak ada hak untuk PUBLIC/anon/authenticated/service_role di photoops',
                 NOT EXISTS (SELECT 1 FROM hak_luar WHERE grantee = 0
                     OR grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role'))),

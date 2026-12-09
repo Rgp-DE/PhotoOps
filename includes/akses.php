@@ -1,15 +1,65 @@
 <?php
 defined('ROOT') || exit;
 
+// FIX-10 F-05: session terikat ke kata sandi akun saat login. Sidik = SHA-256 heksadesimal dari password_hash (hash bcrypt
+// bergaram), tidak bisa dibalik menjadi hash maupun kata sandi. Saat login dihitung di PHP dari hash yang baru diverifikasi;
+// pada request berikutnya dihitung di PostgreSQL (SQL_SIDIK_SANDI), sehingga password_hash tetap hanya dibaca PHP saat login.
+// Kata sandi diganti (reset oleh Admin atau cara lain apa pun) -> hash berubah -> sidik berbeda -> semua session lama akun
+// itu dikeluarkan pada request berikutnya. Session akun lain tidak terpengaruh. Sidik tidak pernah ditampilkan atau dicatat.
+const SQL_SIDIK_SANDI = "SELECT encode(sha256(convert_to(password_hash, 'UTF8')), 'hex') AS sidik FROM pengguna WHERE id = :id";
+
+function sidik_sandi(string $password_hash): string
+{
+    return hash('sha256', $password_hash);
+}
+
+// Dipanggil sesudah login berhasil (dan sesudah session_regenerate_id). Bila kelak ada fitur "ganti kata sandi sendiri",
+// panggil lagi dengan hash baru agar session yang sedang dipakai tetap masuk sementara session lain akun itu keluar.
+function ikat_sesi_login(array $akun): void
+{
+    $_SESSION['user_id'] = (int) $akun['id'];
+    $_SESSION['_sidik'] = sidik_sandi((string) $akun['password_hash']);
+}
+
+// true bila sidik session cocok dengan kata sandi akun saat ini. Akun yang tidak ada dibiarkan (cari_pengguna() memberi null).
+// Session tanpa sidik (dibuat sebelum FIX-10) tidak dianggap sah: tidak bisa dibuktikan dibuat dengan kata sandi yang berlaku,
+// jadi pengguna diminta login ulang satu kali (bukan "diadopsi" ke sidik baru).
+function sesi_sandi_sah(int $id): bool
+{
+    $baris = sql_satu(SQL_SIDIK_SANDI, ['id' => $id]);
+    if ($baris === null) {
+        return true;
+    }
+    $sidik = $_SESSION['_sidik'] ?? null;
+    return is_string($sidik) && hash_equals((string) $baris['sidik'], $sidik);
+}
+
+function akhiri_sesi_login(): void
+{
+    unset($_SESSION['user_id'], $_SESSION['_sidik'], $_SESSION['csrf'], $_SESSION['_form'], $_SESSION['_sandi_sementara']);
+    // ID session diganti agar ID lama (mungkin dipegang pihak lain) tidak bisa dipakai lagi.
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+        session_regenerate_id(true);
+    }
+    flash('info', 'Sesi Anda telah berakhir. Silakan masuk kembali.');
+}
+
 // Akun yang sedang login dibaca ulang dari PostgreSQL setiap request,
-// sehingga perubahan peran atau penonaktifan langsung berlaku. Session hanya menyimpan user_id.
+// sehingga perubahan peran, penonaktifan, dan perubahan kata sandi langsung berlaku. Session hanya menyimpan user_id dan sidik.
 function pengguna_masuk(): ?array
 {
+    static $sah = [];
     $id = $_SESSION['user_id'] ?? null;
     if (!is_int($id)) {
         return null;
     }
     try {
+        $sah[$id] ??= sesi_sandi_sah($id);
+        if (!$sah[$id]) {
+            unset($sah[$id]);
+            akhiri_sesi_login();
+            return null;
+        }
         return cari_pengguna($id);
     } catch (Throwable $e) {
         if (!galat_db($e)) {
