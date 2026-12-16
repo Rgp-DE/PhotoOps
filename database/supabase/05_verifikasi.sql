@@ -82,12 +82,16 @@ BEGIN
                 NOT EXISTS (SELECT 1 FROM hak_luar WHERE grantee = 0
                     OR grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role'))),
                 (SELECT COUNT(*) FROM hak_luar WHERE grantee = 0 OR grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')))::text),
-            ('seed demo: 7 pengguna (3 peran), 5 kategori, 23 unit, 10 proyek', NOT seed_ada OR (
-                (SELECT COUNT(*) FROM photoops.pengguna) = 7 AND (SELECT COUNT(DISTINCT peran) FROM photoops.pengguna) = 3
-                AND (SELECT COUNT(*) FROM photoops.kategori_perlengkapan) = 5 AND (SELECT COUNT(*) FROM photoops.perlengkapan) = 23
-                AND (SELECT COUNT(*) FROM photoops.proyek) = 10), CASE WHEN seed_ada THEN '' ELSE 'dilewati (belum ada seed)' END),
+            -- Seed Demo V2 (database/demo/isi_seed_demo.sql). Data yang dimuat dengan seed sebelum V2 (7 pengguna, 23 unit,
+            -- 10 proyek) gagal di sini sampai direset dengan database/demo/reset_seed_demo.sql.
+            ('seed demo V2: 9 pengguna (3 peran), 5 kategori, 50 unit, 12 proyek', NOT seed_ada OR (
+                (SELECT COUNT(*) FROM photoops.pengguna) = 9 AND (SELECT COUNT(DISTINCT peran) FROM photoops.pengguna) = 3
+                AND (SELECT COUNT(*) FROM photoops.kategori_perlengkapan) = 5 AND (SELECT COUNT(*) FROM photoops.perlengkapan) = 50
+                AND (SELECT COUNT(*) FROM photoops.proyek) = 12), CASE WHEN seed_ada THEN '' ELSE 'dilewati (belum ada seed)' END),
             ('tidak ada akun dengan kata sandi seed lama', NOT EXISTS (SELECT 1 FROM photoops.pengguna
                 WHERE password_hash = '$2y$10$WtzkXqUtHElDQBjEbMZC.u1Hk1Y8XZi40sGANzN/8R83h9YMFnN9S'), 'langkah 4 (buat_sandi_demo.php)'),
+            ('tidak ada akun tanpa kata sandi (penanda seed !...)', NOT EXISTS (SELECT 1 FROM photoops.pengguna
+                WHERE password_hash LIKE '!%'), 'langkah 4 (buat_sandi_demo.php)'),
             ('sequence kode dokumen sejajar dengan data', NOT seed_ada OR (
                 (SELECT last_value FROM photoops.seq_kode_proyek) >= (SELECT MAX(CAST(SUBSTRING(kode FROM 5) AS INTEGER)) FROM photoops.proyek)
                 AND (SELECT last_value FROM photoops.seq_kode_transaksi) >= (SELECT MAX(CAST(SUBSTRING(kode FROM 5) AS INTEGER)) FROM photoops.transaksi_barang)

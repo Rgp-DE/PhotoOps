@@ -1,5 +1,5 @@
 -- PhotoOps — hak akses minimum untuk role aplikasi photoops_si3_app.
--- Jalankan sebagai superuser setelah 001_schema.sql dan 002_seed_demo.sql:
+-- Jalankan sebagai superuser setelah 001_schema.sql (dan data: 002_seed_demo.sql untuk demo, pendukung/002_fixture_uji.sql untuk uji):
 --   psql -U postgres -d photoops_si3_dev -v ON_ERROR_STOP=1 -f database/pendukung/003_hak_akses.sql
 
 BEGIN;

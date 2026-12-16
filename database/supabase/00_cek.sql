@@ -89,6 +89,8 @@ BEGIN
             EXECUTE 'SELECT COUNT(*) FROM photoops.pengguna WHERE password_hash = $1'
                 INTO n USING '$2y$10$WtzkXqUtHElDQBjEbMZC.u1Hk1Y8XZi40sGANzN/8R83h9YMFnN9S';
             RAISE NOTICE 'Sandi seed lama : % akun (harus 0 sesudah langkah 4)', n;
+            EXECUTE 'SELECT COUNT(*) FROM photoops.pengguna WHERE password_hash LIKE ''!%''' INTO n;
+            RAISE NOTICE 'Sandi belum ada : % akun (penanda seed; harus 0 sesudah langkah 4)', n;
         END IF;
         SELECT COUNT(*) INTO n FROM pg_class WHERE relnamespace = ns AND relrowsecurity;
         RAISE NOTICE 'Tabel dgn RLS   : % (harus 0; role aplikasi tidak memakai policy)', n;
