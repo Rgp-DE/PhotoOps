@@ -1,4 +1,5 @@
--- PhotoOps — membangun ulang DATABASE UJI photoops_si3_test dari 001 + 002 + 003 (untuk regression testing).
+-- PhotoOps — membangun ulang DATABASE UJI photoops_si3_test dari 001 + fixture 002 + 003 (untuk regression testing).
+-- Fixture uji (pendukung/002_fixture_uji.sql) terpisah dari seed demo (002_seed_demo.sql): suite uji bergantung pada isinya.
 -- HANYA untuk database uji. Nama database ditulis langsung di file ini (bukan variabel atau parameter), sehingga tidak
 -- mungkin mengenai database development (photoops_si3_dev) atau production.
 --
@@ -29,7 +30,7 @@ SELECT current_database() = 'photoops_si3_test' AS target_uji \gset
 \endif
 
 \ir ../001_schema.sql
-\ir ../002_seed_demo.sql
+\ir 002_fixture_uji.sql
 \ir 003_hak_akses.sql
 
 SELECT current_database() AS database_uji,

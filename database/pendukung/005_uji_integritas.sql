@@ -1,5 +1,5 @@
 -- PhotoOps — uji struktur dan integritas data. Skrip psql (memakai \echo dan \if), bukan untuk pgAdmin.
--- Jalankan sebagai admin pada database uji yang dibuat dari 001 + 002 + 003:
+-- Jalankan sebagai admin pada database uji yang dibuat dari 001 + pendukung/002_fixture_uji.sql + 003 (reset_db_uji.sql):
 --   psql -U postgres -d photoops_si3_test -f database/pendukung/005_uji_integritas.sql
 -- Semua perubahan dibatalkan dengan ROLLBACK di akhir. Setiap baris hasil diawali LULUS atau GAGAL.
 -- Bagian B sengaja memicu error; pesan ERROR dari PostgreSQL yang muncul adalah bukti penolakannya.

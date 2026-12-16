@@ -1,5 +1,5 @@
 <?php
-// Tanggal "hari ini" suite uji: tanggal data contoh (database/002_seed_demo.sql), diaktifkan secara eksplisit lewat
+// Tanggal "hari ini" suite uji: tanggal fixture uji (database/pendukung/002_fixture_uji.sql), diaktifkan secara eksplisit lewat
 // PHOTOOPS_TANGGAL_DEMO agar hasil uji deterministik dan tidak bergantung pada tanggal nyata. Aplikasi biasa (development
 // lokal maupun produksi) memakai tanggal nyata Asia/Jakarta (includes/konfigurasi.php, tanggal_aplikasi()).
 // Proses anak (request simulasi, --fungsi) mewarisi variabel ini karena dijalankan dengan getenv().

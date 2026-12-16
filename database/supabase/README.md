@@ -11,9 +11,9 @@ ada di **schema privat `photoops`**, yang tidak dimasukkan ke *Exposed schemas* 
 | `00_cek.sql` | Preflight (`-v gerbang=awal`) dan cek status sesudah setiap langkah | Tidak (read-only) |
 | `01_persiapan.sql` | Schema `photoops` dan role `photoops_app` (tanpa password) | Ya |
 | `02_skema.sql` | 17 tabel (16 bisnis + `sesi_php`), sequence, view, hak akses; memakai `../001_schema.sql`, `../sesi_php.sql`, `hak_akses_supabase.sql` | Ya |
-| `03_seed_demo.sql` | Data demo dari `../002_seed_demo.sql` (bukan salinan database development) | Ya |
-| `buat_sandi_demo.php` | Password acak untuk 7 akun demo; hanya hash yang dikirim ke database | Ya (lewat psql) |
-| `05_verifikasi.sql` | 22 pemeriksaan akhir (struktur, hak akses, data, migrasi 006–008) | Tidak (read-only) |
+| `03_seed_demo.sql` | Seed Demo V2 dari `../002_seed_demo.sql` (bukan salinan database development); hanya untuk schema kosong | Ya |
+| `buat_sandi_demo.php` | Password acak untuk 9 akun demo; hanya hash yang dikirim ke database | Ya (lewat psql) |
+| `05_verifikasi.sql` | 23 pemeriksaan akhir (struktur, hak akses, data, migrasi 006–008) | Tidak (read-only) |
 | `uji_pdo_pooler.php` | Uji koneksi PDO aplikasi lewat Session Pooler sebagai `photoops_app` | Tidak (semua transaksi di-ROLLBACK) |
 | `99_rollback.sql` | Menghapus schema `photoops` dan role aplikasi | Ya (destruktif, wajib konfirmasi) |
 
@@ -30,7 +30,7 @@ role tidak berawalan `photoops_`, atau objek yang akan dibuat sudah ada. Skrip j
 2. Dashboard → **Data API**: pastikan `photoops` **tidak** ada di *Exposed schemas*. PhotoOps tidak memakai Data API,
    jadi menonaktifkan **Enable Data API** juga aman dan menutup jalur REST/GraphQL sepenuhnya (keputusan operator).
 3. Siapkan password manager untuk dua hal: password baru role `photoops_app` (disarankan 32 karakter huruf+angka) dan
-   daftar password 7 akun demo.
+   daftar password 9 akun demo.
 4. Password admin `postgres` **tidak** ditulis di perintah, file repository, atau chat. psql akan memintanya di setiap
    langkah. Jangan menjalankan runbook ini di jendela yang sedang direkam `Start-Transcript`.
 
@@ -66,10 +66,10 @@ verifikasinya sesuai.
 | 0 | `Invoke-LangkahPsql 'Preflight' @('-v','gerbang=awal','-f','database/supabase/00_cek.sql')` | `\conninfo` menyebut **SSL connection**; `Platform : Supabase`; `Preflight OK` |
 | 1 | `Invoke-LangkahPsql 'Langkah 1' @('-f','database/supabase/01_persiapan.sql')` | `Invoke-LangkahPsql 'Status' @('-f','database/supabase/00_cek.sql')` → schema ada (0 objek), role login `t`, superuser/createrole/bypassrls `f`, konfigurasi `search_path=photoops; TimeZone=Asia/Jakarta; …` |
 | 2 | `Invoke-LangkahPsql 'Langkah 2' @('-f','database/supabase/02_skema.sql')` | Status → `78 objek (17 tabel)`, `Tabel dgn RLS : 0`, `Hak role API : 0` |
-| 3 | `Invoke-LangkahPsql 'Langkah 3' @('-f','database/supabase/03_seed_demo.sql')` | Status → `Data pengguna : 7 akun`, `Sandi seed lama : 7` (normal sebelum langkah 4) |
-| 4 | lihat **Langkah 4** di bawah | Status → `Sandi seed lama : 0 akun` |
+| 3 | `Invoke-LangkahPsql 'Langkah 3' @('-f','database/supabase/03_seed_demo.sql')` | Status → `Data pengguna : 9 akun`, `Sandi belum ada : 9 akun` (normal sebelum langkah 4: seed tidak menyimpan kata sandi) |
+| 4 | lihat **Langkah 4** di bawah | Status → `Sandi seed lama : 0 akun`, `Sandi belum ada : 0 akun` |
 | 5 | `Invoke-LangkahPsql 'Langkah 5' @('-c','\password photoops_app')` | lihat **Langkah 5** di bawah (uji login role aplikasi) |
-| 6 | `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` | 22 baris `OK`, lalu `Verifikasi selesai: semua pemeriksaan OK.` |
+| 6 | `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` | 23 baris `OK`, lalu `Verifikasi selesai: semua pemeriksaan OK.` |
 | 7 | lihat **Langkah 7** di bawah | `OK: koneksi PDO lewat Session Pooler kompatibel.` |
 
 ### Langkah 4: password akun demo
@@ -80,7 +80,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Langkah 4 GAGAL: daftar password yang tampil T
 ```
 
 - Daftar password tampil **sekali** di layar (STDERR) sebelum psql meminta password admin. Simpan ke password manager
-  **hanya bila** psql mencetak `Langkah 4 selesai`. Bila gagal, buang daftar itu dan ulangi langkah 4 (hash lama ditimpa).
+  **hanya bila** psql mencetak `Selesai: kata sandi 9 akun demo diganti (skema photoops).`. Bila gagal, buang daftar itu dan ulangi langkah 4 (hash lama ditimpa).
 - Jangan mengalihkan STDERR ke file (`2>`), jangan menempelkan daftar ke chat/laporan, lalu bersihkan layar (`Clear-Host`).
 - SQL yang dialirkan hanya berisi ASCII (username dan hash bcrypt), jadi aman untuk pipe PowerShell 5.1.
 
@@ -94,7 +94,7 @@ $APP = "host=$HOSTPOOLER port=5432 dbname=postgres user=photoops_app.$REF"
 & $PSQL $APP -c 'SELECT current_user, current_setting(''search_path'') AS search_path, current_setting(''TimeZone'') AS tz, (SELECT count(*) FROM pengguna) AS akun'
 ```
 
-Hasil yang benar: `photoops_app | photoops | Asia/Jakarta | 7`.
+Hasil yang benar: `photoops_app | photoops | Asia/Jakarta | 9`.
 
 ### Langkah 7: uji koneksi PDO (pola koneksi aplikasi)
 
@@ -156,7 +156,7 @@ Urutan (Production hanya dengan persetujuan terpisah):
 
 1. Backup terverifikasi (`pg_dump` + uji restore) sesuai prosedur sebelum migrasi.
 2. Jalankan `database/migrasi/008_security_hardening.sql` sebagai `postgres`. Hasil benar: `NOTICE: Migrasi 008 selesai …`.
-3. `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` → 22 baris `OK`. Pemeriksaan
+3. `Invoke-LangkahPsql 'Verifikasi' @('-f','database/supabase/05_verifikasi.sql')` → 23 baris `OK`. Pemeriksaan
    `migrasi 008` hanya OK sesudah langkah 2; sebelum itu memang `GAGAL`.
 4. Uji aplikasi: login tiga peran, ubah data pengguna/proyek/unit (UPDATE tetap jalan).
 

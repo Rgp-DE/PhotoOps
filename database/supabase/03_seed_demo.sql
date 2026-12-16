@@ -1,9 +1,11 @@
--- PhotoOps × Supabase — langkah 3: data demo PhotoOps (7 akun untuk tiga peran, inventaris, proyek, transaksi contoh).
+-- PhotoOps × Supabase — langkah 3: Seed Demo V2 (9 akun untuk tiga peran, 50 unit, 12 proyek, transaksi, insiden, recheck).
 -- Jalankan sebagai admin Supabase setelah 02_skema.sql, dari folder proyek:
 --   psql "<koneksi admin>" -v ON_ERROR_STOP=1 -f database/supabase/03_seed_demo.sql
--- Sumber datanya database/002_seed_demo.sql (data contoh tetap), BUKAN salinan database development.
--- Akun demo di file sumber memakai kata sandi lama yang diketahui umum. Langkah 4 (buat_sandi_demo.php) WAJIB
--- dijalankan sesudahnya; role aplikasi belum bisa login (belum punya password) sampai langkah itu selesai.
+-- Sumber datanya database/002_seed_demo.sql (Seed Demo V2, tanggal relatif terhadap tanggal acuan = hari ini Asia/Jakarta,
+-- atau -v tanggal_acuan=YYYY-MM-DD), BUKAN salinan database development. Seed tidak menyimpan kata sandi: akun bertanda
+-- '!seed-demo:belum-diatur' (tidak bisa login). Langkah 4 (buat_sandi_demo.php) WAJIB dijalankan sesudahnya; role aplikasi
+-- belum bisa login (belum punya password) sampai langkah 5 selesai.
+-- Untuk database yang SUDAH berisi data, pakai database/demo/reset_seed_demo.sql (lihat database/demo/README.md).
 
 \set ON_ERROR_STOP on
 \if :{?target_db}
