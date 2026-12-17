@@ -814,6 +814,7 @@
     // Klik pada kotak jam di luar segmen (separator, tepi) memfokuskan segmen jam, atau menit bila jam sudah dua digit.
     // Barang eksternal per proyek (FIX-04): kelompok proyek dibuka/ditutup lewat tombol kepala (aria-expanded + hidden).
     // Status awal dirender server (kelompok tujuan ?proyek=... terbuka). Tautan dan tombol aksi berada di luar tombol ini.
+    // Kelompok kategori di Unit inventaris memakai tombol [data-eks-toggle] yang sama.
     function aturKelompok(tombol, buka) {
         var isi = document.getElementById(tombol.getAttribute('aria-controls'));
         if (!isi) {

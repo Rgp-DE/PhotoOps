@@ -279,6 +279,19 @@ cek('A01 halaman Perlengkapan tampil tanpa galat (Petugas)', bersih($h) && str_c
 cek('A02 KPI total unit dan kategori dibaca dari PostgreSQL', (bool) preg_match('/Total unit<\/p>\s*<p class="kpi-angka">23<\/p>\s*<p class="kpi-ket">5 kategori/', $h['html']));
 $sebelum_riwayat = (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Perlengkapan'");
 
+// Tampilan per kategori: accordion saat Semua kategori, tabel langsung saat satu kategori dipilih
+$tampilan = fn (array $h): array => [substr_count($h['html'], 'data-unit-kategori='), substr_count($h['html'], 'aria-expanded="true" aria-controls="unit-isi-'),
+    substr_count($h['html'], 'aria-expanded="false" aria-controls="unit-isi-'), preg_match_all('/id="unit-isi-\d+" hidden>/', $h['html'])];
+cek('A02b Semua kategori: satu accordion per kategori, semuanya tertutup', $tampilan($h) === [5, 0, 5, 5], json_encode($tampilan($h)));
+$h = minta('browserA', PI, $P, ['tab' => 'unit', 'kategori' => '1']);
+cek('A02c satu kategori: tabel langsung tampil tanpa kepala kategori, saringan menunjukkan kategorinya', bersih($h) && $tampilan($h) === [1, 0, 0, 0]
+    && str_contains($h['html'], 'CAM-001') && !str_contains($h['html'], 'LNS-001</strong>') && !str_contains($h['html'], 'class="eks-kepala"')
+    && (bool) preg_match('/<option value="1" selected>/', $h['html']), json_encode($tampilan($h)));
+$h = minta('browserA', PI, $P, ['tab' => 'unit', 'q' => 'CAM-001']);
+cek('A02d pencarian di Semua kategori: hanya kategori yang punya hasil, langsung terbuka', bersih($h) && $tampilan($h) === [1, 1, 0, 0], json_encode($tampilan($h)));
+$h = minta('browserA', PI, $P, ['tab' => 'unit', 'q' => 'tidak-ada-unit-ini']);
+cek('A02e tanpa hasil: pesan kosong, tidak ada kelompok', bersih($h) && $tampilan($h) === [0, 0, 0, 0] && str_contains($h['html'], 'Tidak ada unit yang cocok'));
+
 // A2 tambah unit
 $h = minta('browserA', PI, $P, [], ['aksi' => 'simpan_unit', 'id' => '', 'kategori_id' => '1', 'nama' => 'Sony A7 IV', 'merek' => 'Sony', 'kondisi' => 'Baik', 'status_aktif' => 'Aktif', 'catatan' => 'Unit uji']);
 $baru = unit_db('CAM-006');
