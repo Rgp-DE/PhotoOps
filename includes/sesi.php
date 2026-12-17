@@ -4,14 +4,14 @@ defined('ROOT') || exit;
 // PHP Session PhotoOps ($_SESSION: user_id, csrf, flash, _form, _sandi_sementara).
 //   PHOTOOPS_SESSION=db   disimpan di tabel PostgreSQL sesi_php. Wajib di produksi: Vercel menjalankan banyak instance
 //                         container tanpa disk bersama, jadi session file tidak bisa dipakai.
-//   tidak diisi / file    session file bawaan PHP (development lokal, seperti sebelumnya).
+//   tidak diisi / file    session file bawaan PHP (development lokal).
 // Tidak ada fallback: bila mode db aktif dan database tidak bisa diakses, request berhenti (503), bukan pindah ke file.
 
 const SESI_UMUR = 7200;            // detik tanpa aktivitas sebelum session kedaluwarsa (2 jam)
 const SESI_KUNCI_NS = 470117;      // namespace advisory lock PhotoOps (argumen pertama pg_try_advisory_lock(int, int))
 const SESI_TUNGGU_KUNCI = 8.0;     // detik maksimal menunggu request lain dengan session yang sama
 // FIX-10 F-07: pembersihan session kedaluwarsa. Bawaan php.ini-production (1/1000) hampir tidak pernah berjalan pada trafik
-// PhotoOps yang kecil (audit: 44 dari 46 baris sesi_php sudah kedaluwarsa). Kini peluangnya 1/20 per request yang memulai
+// PhotoOps yang kecil, sehingga baris kedaluwarsa menumpuk. Karena itu peluangnya 1/20 per request yang memulai
 // session, di instance mana pun (tanpa scheduler; aman untuk banyak instance Vercel). Satu putaran menghapus paling banyak
 // SESI_GC_BATAS baris yang sudah lewat SESI_UMUR (memakai index idx_sesi_php_diperbarui), bukan seluruh tabel.
 const SESI_GC_PELUANG = 1;

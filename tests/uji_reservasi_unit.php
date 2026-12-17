@@ -273,7 +273,7 @@ function baris_unit(string $kode, array $saring = []): string
 {
     global $P;
     $h = minta('admin', SA, $P, ['tab' => 'unit'] + $saring);
-    return preg_match('/<tr>\s*<td data-label="Unit"><strong>' . preg_quote($kode, '/') . '<\/strong>.*?<\/tr>/s', $h['html'], $m) ? $m[0] : '';
+    return preg_match('/<tr>\s*<td data-label="Unit">\s*<strong>' . preg_quote($kode, '/') . '<\/strong>.*?<\/tr>/s', $h['html'], $m) ? $m[0] : '';
 }
 
 // Persiapan mensyaratkan semua kebutuhan terpenuhi: kebutuhan uji yang tidak punya alokasi aktif dibuang dulu (database uji),
@@ -317,8 +317,7 @@ function sisa_keluar(int $aid): int
 // Badge status pemakaian di baris unit inventaris.
 function badge_di(string $baris, string $status, string $warna): bool
 {
-    return str_contains($baris, '<td data-label="Pemakaian">' . "\n" . '<span class="badge badge-' . $warna . '">' . $status . '</span>')
-        || str_contains($baris, '<td data-label="Pemakaian">' . "\r\n" . '<span class="badge badge-' . $warna . '">' . $status . '</span>');
+    return (bool) preg_match('/<td data-label="Pemakaian">\s*<span class="badge badge-' . preg_quote($warna, '/') . '">' . preg_quote($status, '/') . '<\/span>/', $baris);
 }
 
 echo "Database uji: {$k['dbname']}\n\n== Persiapan data uji\n";
@@ -499,7 +498,7 @@ cek('R17 dikembalikan Rusak -> kondisi Rusak tetap memblokir: tidak ditawarkan, 
 
 echo "\n== R18–R19 Inventaris: saringan dan ringkasan\n";
 $h = minta('admin', SA, $P, ['tab' => 'unit', 'status' => 'Dialokasikan']);
-preg_match_all('/<tr>\s*<td data-label="Unit"><strong>([^<]+)<\/strong>.*?<\/tr>/s', $h['html'], $mm);
+preg_match_all('/<tr>\s*<td data-label="Unit">\s*<strong>([^<]+)<\/strong>.*?<\/tr>/s', $h['html'], $mm);
 $semua_dialokasikan = array_reduce($mm[0], fn ($ok, $b) => $ok && badge_di($b, 'Dialokasikan', 'kuning'), true);
 cek('R18 saringan Pemakaian = Dialokasikan hanya menampilkan unit Dialokasikan (termasuk ' . $K1 . ', tanpa ' . $K3 . ')',
     bersih($h) && $mm[1] && $semua_dialokasikan && in_array($K1, $mm[1], true) && !in_array($K3, $mm[1], true)

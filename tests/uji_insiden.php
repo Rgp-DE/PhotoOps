@@ -412,7 +412,7 @@ $h = minta('petugasB', PI, $P, ['tab' => 'insiden']);
 cek('I04a insiden yang sama tampil di browser lain (Petugas)', bersih($h) && str_contains($h['html'], $i2['kode'] ?? '#') && str_contains($h['html'], 'UJI4C laporan manual'));
 $h = minta('petugasB', PI, 'pages/dashboard-petugas.php');
 $terbuka_pg = (int) satu("SELECT COUNT(*) FROM laporan_insiden WHERE status <> 'Selesai'");
-cek('I04b KPI "Insiden terbuka" di dashboard browser lain = jumlah di PostgreSQL', (bool) preg_match('/Insiden terbuka<\/p><p class="kpi-angka[^"]*">' . $terbuka_pg . '</', $h['html']), (string) $terbuka_pg);
+cek('I04b KPI "Insiden terbuka" di dashboard browser lain = jumlah di PostgreSQL', (bool) preg_match('/Insiden terbuka<\/p>\s*<p class="kpi-angka[^"]*">' . $terbuka_pg . '</', $h['html']), (string) $terbuka_pg);
 [$x, $y] = paralel(['--fungsi', 'lapor', (string) $U4['id']], ['--fungsi', 'lapor', (string) $U4['id']]);
 cek('I05 dua laporan bersamaan mendapat kode berbeda (sequence)', ($x['kode'] ?? 'a') !== ($y['kode'] ?? 'a') && preg_match('/^INS-\d+$/', $x['kode'] ?? '')
     && preg_match('/^INS-\d+$/', $y['kode'] ?? '') && (int) satu('SELECT COUNT(*) - COUNT(DISTINCT kode) FROM laporan_insiden') === 0, json_encode([$x, $y]));

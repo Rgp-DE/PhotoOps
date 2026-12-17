@@ -67,7 +67,7 @@ if (is_post()) {
     }
 
     if ($aksi === 'checkout') {
-        // Sprint 3B: satu-satunya jalur Barang Keluar (Studio, Rental, Milik Kru).
+        // Satu-satunya jalur Barang Keluar (Studio, Rental, Milik Kru).
         // Semua item divalidasi dulu; satu item gagal = seluruh transaksi batal tanpa mutasi.
         if (!preg_match('/^\d{1,9}$/', input('proyek_id'))) {
             flash('error', 'Proyek tidak ditemukan.');
@@ -188,7 +188,7 @@ if (is_post()) {
     }
 
     if ($aksi === 'checkin') {
-        // Sprint 3C: pengembalian Studio, Rental, Milik Kru (boleh sebagian untuk Rental/Kru).
+        // Pengembalian Studio, Rental, Milik Kru (boleh sebagian untuk Rental/Kru).
         // Tidak memakai gerbang konfirmasi persiapan; proyek Selesai/Dibatalkan tetap boleh menyelesaikan kewajiban.
         // Semua item divalidasi dulu; satu item gagal = seluruh pengembalian batal tanpa mutasi.
         if (!preg_match('/^\d{1,9}$/', input('proyek_id'))) {
@@ -391,128 +391,159 @@ require ROOT . '/includes/layout_head.php';
 judul_halaman('Serah Terima Barang', 'Catat barang Studio, Rental, dan Milik Kru yang keluar untuk proyek setelah persiapan dikonfirmasi selesai, lalu pengembaliannya dari proyek. Rental dan Milik Kru bisa dikembalikan sebagian.');
 ?>
 <div class="grid-kpi">
-<div class="kartu kpi"><p class="kpi-label">Siap keluar</p><p class="kpi-angka"><?= $jumlah_siap ?></p><p class="kpi-ket">unit dari <?= $proyek_bisa ?> proyek terkonfirmasi</p></div>
-<div class="kartu kpi"><p class="kpi-label">Sedang di luar</p><p class="kpi-angka teks-biru"><?= array_sum($luar_sumber) ?></p><p class="kpi-ket"><?= array_sum($luar_sumber) ? e(teks_per_sumber($luar_sumber)) . ' unit masih di proyek' : 'unit belum kembali' ?></p></div>
-<div class="kartu kpi"><p class="kpi-label">Alokasi belum kembali</p><p class="kpi-angka" data-kpi-alokasi-di-proyek><?= count($di_luar_semua) ?></p><p class="kpi-ket">baris alokasi dengan sisa di <?= count($luar) ?> proyek</p></div>
-<div class="kartu kpi"><p class="kpi-label">Unit Studio di proyek</p><p class="kpi-angka" data-kpi-studio-di-proyek><?= $luar_sumber['Studio'] ?></p><p class="kpi-ket"><?= $luar_hilang ? '<span class="teks-merah" data-kpi-hilang>termasuk ' . $luar_hilang . ' dilaporkan hilang (masih ditangani)</span>' : 'unit fisik, tidak tersedia untuk proyek lain' ?></p></div>
+    <div class="kartu kpi">
+        <p class="kpi-label">Siap keluar</p>
+        <p class="kpi-angka"><?= $jumlah_siap ?></p>
+        <p class="kpi-ket">unit dari <?= $proyek_bisa ?> proyek terkonfirmasi</p>
+    </div>
+    <div class="kartu kpi">
+        <p class="kpi-label">Sedang di luar</p>
+        <p class="kpi-angka teks-biru"><?= array_sum($luar_sumber) ?></p>
+        <p class="kpi-ket"><?= array_sum($luar_sumber) ? e(teks_per_sumber($luar_sumber)) . ' unit masih di proyek' : 'unit belum kembali' ?></p>
+    </div>
+    <div class="kartu kpi">
+        <p class="kpi-label">Alokasi belum kembali</p>
+        <p class="kpi-angka" data-kpi-alokasi-di-proyek><?= count($di_luar_semua) ?></p>
+        <p class="kpi-ket">baris alokasi dengan sisa di <?= count($luar) ?> proyek</p>
+    </div>
+    <div class="kartu kpi">
+        <p class="kpi-label">Unit Studio di proyek</p>
+        <p class="kpi-angka" data-kpi-studio-di-proyek><?= $luar_sumber['Studio'] ?></p>
+        <p class="kpi-ket"><?= $luar_hilang ? '<span class="teks-merah" data-kpi-hilang>termasuk ' . $luar_hilang . ' dilaporkan hilang (masih ditangani)</span>' : 'unit fisik, tidak tersedia untuk proyek lain' ?></p>
+    </div>
 </div>
 
 <div class="grid-2-rata">
-<section class="kartu" id="barang-keluar">
-<div class="kartu-kepala">
-<div><h2>Barang keluar</h2><p>Proyek aktif yang masih punya alokasi belum keluar. Barang hanya bisa dicatat keluar setelah persiapan dikonfirmasi selesai.</p></div>
-</div>
-<?php if (!$siap): ?>
-<?= kosong('Tidak ada barang yang menunggu', 'Semua alokasi proyek aktif sudah tercatat keluar, atau belum ada alokasi baru.') ?>
-<?php else: ?>
-<ul class="daftar">
-<?php foreach ($siap as $kelompok_serah): ?>
-<?php
-$kp = $kelompok_serah['proyek'];
-$gb = $kelompok_serah['gerbang'];
-$tertahan = count($kelompok_serah['unit']) - $kelompok_serah['bisa_alokasi'];
-$ps = hitung_per_sumber($kelompok_serah['unit'], true);
-?>
-<li class="daftar-baris daftar-baris-atas" data-keluar-proyek="<?= (int) $kp['id'] ?>">
-<span class="ikon-bulat ikon-<?= $gb['boleh'] ? 'biru' : 'abu' ?>"><?= ikon('arrow-up-right', 16) ?></span>
-<div class="daftar-utama">
-<p class="daftar-judul"><a href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=serah')) ?>"><?= e($kp['kode']) ?> · <?= e($kp['nama']) ?></a></p>
-<?php if ($gb['boleh']): ?>
-<p class="daftar-sub">Mulai <?= e(tgl($kp['mulai'], 'singkat_jam')) ?> · <?= $kelompok_serah['bisa_unit'] ?> unit siap<?= $kelompok_serah['bisa_unit'] ? ' (' . e(teks_per_sumber($ps)) . ')' : '' ?><?= $tertahan ? ' · <span class="teks-merah">' . $tertahan . ' alokasi tertahan</span>' : '' ?></p>
-<p class="daftar-sub"><?= badge('Persiapan Dikonfirmasi Selesai', 'Persiapan dikonfirmasi') ?> <span class="redup"><?= e(nama_pengguna($gb['nilai']['dikonfirmasi_oleh'])) ?> · <?= e(tgl($gb['nilai']['dikonfirmasi_pada'], 'singkat_jam')) ?></span></p>
-<?php else: ?>
-<p class="daftar-sub">Mulai <?= e(tgl($kp['mulai'], 'singkat_jam')) ?> · <?= count($kelompok_serah['unit']) ?> alokasi belum keluar</p>
-<p class="daftar-sub" data-gerbang-alasan><?= badge($gb['nilai']['status'] ?? 'Belum Siap') ?> <span class="teks-kuning"><?= e($gb['alasan']) ?></span>
-<?php if ($kelola): ?> <a class="tautan-kecil" data-tautan-persiapan href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=persiapan')) ?>">Buka Persiapan</a><?php endif; ?></p>
-<?php endif; ?>
-</div>
-<?php if ($kelola && $kelompok_serah['bisa_alokasi']): ?>
-<button type="button" class="btn btn-kecil" data-buka="dialog-keluar-<?= (int) $kp['id'] ?>"><?= ikon('arrow-up-right', 16) ?><span>Keluarkan</span></button>
-<?php endif; ?>
-</li>
-<?php endforeach; ?>
-</ul>
-<?php endif; ?>
-</section>
+    <section class="kartu" id="barang-keluar">
+        <div class="kartu-kepala">
+            <div>
+                <h2>Barang keluar</h2>
+                <p>Proyek aktif yang masih punya alokasi belum keluar. Barang hanya bisa dicatat keluar setelah persiapan dikonfirmasi selesai.</p>
+            </div>
+        </div>
+        <?php if (!$siap): ?>
+            <?= kosong('Tidak ada barang yang menunggu', 'Semua alokasi proyek aktif sudah tercatat keluar, atau belum ada alokasi baru.') ?>
+        <?php else: ?>
+            <ul class="daftar">
+                <?php foreach ($siap as $kelompok_serah): ?>
+                    <?php
+                    $kp = $kelompok_serah['proyek'];
+                    $gb = $kelompok_serah['gerbang'];
+                    $tertahan = count($kelompok_serah['unit']) - $kelompok_serah['bisa_alokasi'];
+                    $ps = hitung_per_sumber($kelompok_serah['unit'], true);
+                    ?>
+                    <li class="daftar-baris daftar-baris-atas" data-keluar-proyek="<?= (int) $kp['id'] ?>">
+                        <span class="ikon-bulat ikon-<?= $gb['boleh'] ? 'biru' : 'abu' ?>"><?= ikon('arrow-up-right', 16) ?></span>
+                        <div class="daftar-utama">
+                            <p class="daftar-judul"><a href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=serah')) ?>"><?= e($kp['kode']) ?> · <?= e($kp['nama']) ?></a></p>
+                            <?php if ($gb['boleh']): ?>
+                                <p class="daftar-sub">Mulai <?= e(tgl($kp['mulai'], 'singkat_jam')) ?> · <?= $kelompok_serah['bisa_unit'] ?> unit siap<?= $kelompok_serah['bisa_unit'] ? ' (' . e(teks_per_sumber($ps)) . ')' : '' ?><?= $tertahan ? ' · <span class="teks-merah">' . $tertahan . ' alokasi tertahan</span>' : '' ?></p>
+                                <p class="daftar-sub"><?= badge('Persiapan Dikonfirmasi Selesai', 'Persiapan dikonfirmasi') ?> <span class="redup"><?= e(nama_pengguna($gb['nilai']['dikonfirmasi_oleh'])) ?> · <?= e(tgl($gb['nilai']['dikonfirmasi_pada'], 'singkat_jam')) ?></span></p>
+                            <?php else: ?>
+                                <p class="daftar-sub">Mulai <?= e(tgl($kp['mulai'], 'singkat_jam')) ?> · <?= count($kelompok_serah['unit']) ?> alokasi belum keluar</p>
+                                <p class="daftar-sub" data-gerbang-alasan><?= badge($gb['nilai']['status'] ?? 'Belum Siap') ?> <span class="teks-kuning"><?= e($gb['alasan']) ?></span>
+                                    <?php if ($kelola): ?> <a class="tautan-kecil" data-tautan-persiapan href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=persiapan')) ?>">Buka Persiapan</a><?php endif; ?>
+                                </p>
+                            <?php endif; ?>
+                        </div>
+                        <?php if ($kelola && $kelompok_serah['bisa_alokasi']): ?>
+                            <button type="button" class="btn btn-kecil" data-buka="dialog-keluar-<?= (int) $kp['id'] ?>"><?= ikon('arrow-up-right', 16) ?><span>Keluarkan</span></button>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </section>
 
-<section class="kartu" id="pengembalian">
-<div class="kartu-kepala">
-<div><h2>Pengembalian</h2><p>Barang yang masih berada di proyek, diurutkan dari jadwal selesai proyek paling awal. Angka menunjukkan unit keluar, sudah kembali, dan sisa di proyek. Jadwal selesai hanya informasi, bukan batas pengembalian.</p></div>
-</div>
-<?php if (!$luar): ?>
-<?= kosong('Tidak ada tanggungan barang', 'Semua barang yang tercatat keluar sudah kembali dari proyek.') ?>
-<?php else: ?>
-<ul class="daftar">
-<?php foreach ($luar as $id_luar => $kelompok_serah): ?>
-<?php
-$kp = $kelompok_serah['proyek'];
-$bisa_kembali = array_filter($kelompok_serah['unit'], fn ($u) => empty($u['hilang']));
-$jml_hilang = count($kelompok_serah['unit']) - count($bisa_kembali);
-?>
-<li class="daftar-baris daftar-baris-atas" data-kembali-proyek="<?= (int) $kp['id'] ?>">
-<span class="ikon-bulat ikon-biru"><?= ikon('arrow-down-left', 16) ?></span>
-<div class="daftar-utama">
-<p class="daftar-judul"><a href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=serah')) ?>"><?= e($kp['kode']) ?> · <?= e($kp['nama']) ?></a><?= proyek_aktif($kp) ? '' : ' <span class="redup">· ' . e($kp['status']) . '</span>' ?></p>
-<?php $status_recheck_k = status_recheck($kp); ?>
-<p class="daftar-sub" data-recheck-proyek="<?= (int) $kp['id'] ?>"><?= $status_recheck_k['kode'] === 'selesai' ? e($status_recheck_k['ket']) : '<span class="teks-kuning">' . e($status_recheck_k['kode'] === 'belum' ? 'Belum ada recheck lapangan dari PIC' : 'Tanpa recheck lapangan') . '</span> <span class="redup">· pengembalian tetap bisa dicatat</span>' ?></p>
-<?php if ($jml_hilang): ?><p class="daftar-sub teks-merah" data-hilang-proyek><?= $jml_hilang ?> unit dilaporkan hilang dan masih ditangani — tidak dicatat lewat pengembalian biasa.</p><?php endif; ?>
-<ul class="unit-mini">
-<?php foreach ($kelompok_serah['unit'] as $u): ?>
-<?php $ua = $u['alokasi']; ?>
-<li data-saldo-alokasi="<?= (int) $ua['id'] ?>"<?= !empty($u['hilang']) ? ' data-hilang-alokasi' : '' ?>><span><?= e($ua['sumber'] === 'Studio' ? ($u['unit']['kode_unit'] ?? '?') : nama_barang_alokasi($ua) . ($u['jumlah'] > 1 ? ' × ' . $u['jumlah'] : '')) ?></span><?php if ($ua['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $ua['sumber']))) ?>"><?= e($ua['sumber']) ?></span> <span class="redup">keluar <?= (int) $u['jumlah_keluar'] ?> · kembali <?= (int) $u['jumlah_kembali'] ?> · sisa <?= (int) $u['jumlah'] ?></span><?php endif; ?> <?= $u['status_kembali'] === 'Kembali Sebagian' ? badge('Kembali Sebagian') : '' ?> <?= badge_recheck_alokasi($ua) ?>
-<?php if (!empty($u['hilang'])): ?>
-<?= badge('Hilang') ?> <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $u['hilang']['id'])) ?>"><?= e(teks_status_kehilangan($u['hilang'])) ?></a>
-<?php else: ?>
-<span class="redup" data-jadwal-selesai>jadwal selesai <?= e(tgl($ua['tgl_selesai'], 'singkat')) ?></span>
-<?php if (boleh('kehilangan.catat') && bisa_catat_kehilangan($u)): ?> <?= tombol_modal('dialog-kehilangan', 'Catat kehilangan', data_dialog_kehilangan($ua), '', 'tautan-kecil tautan-bahaya') ?><?php endif; ?>
-<?php endif; ?></li>
-<?php endforeach; ?>
-</ul>
-</div>
-<?php if ($kelola && $bisa_kembali): ?>
-<button type="button" class="btn btn-sekunder btn-kecil" data-buka="dialog-kembali-<?= (int) $kp['id'] ?>"><?= ikon('arrow-down-left', 16) ?><span>Terima kembali</span></button>
-<?php endif; ?>
-</li>
-<?php endforeach; ?>
-</ul>
-<?php endif; ?>
-</section>
+    <section class="kartu" id="pengembalian">
+        <div class="kartu-kepala">
+            <div>
+                <h2>Pengembalian</h2>
+                <p>Barang yang masih berada di proyek, diurutkan dari jadwal selesai proyek paling awal. Angka menunjukkan unit keluar, sudah kembali, dan sisa di proyek. Jadwal selesai hanya informasi, bukan batas pengembalian.</p>
+            </div>
+        </div>
+        <?php if (!$luar): ?>
+            <?= kosong('Tidak ada tanggungan barang', 'Semua barang yang tercatat keluar sudah kembali dari proyek.') ?>
+        <?php else: ?>
+            <ul class="daftar">
+                <?php foreach ($luar as $id_luar => $kelompok_serah): ?>
+                    <?php
+                    $kp = $kelompok_serah['proyek'];
+                    $bisa_kembali = array_filter($kelompok_serah['unit'], fn ($u) => empty($u['hilang']));
+                    $jml_hilang = count($kelompok_serah['unit']) - count($bisa_kembali);
+                    ?>
+                    <li class="daftar-baris daftar-baris-atas" data-kembali-proyek="<?= (int) $kp['id'] ?>">
+                        <span class="ikon-bulat ikon-biru"><?= ikon('arrow-down-left', 16) ?></span>
+                        <div class="daftar-utama">
+                            <p class="daftar-judul"><a href="<?= e(url('pages/proyek-detail.php?id=' . $kp['id'] . '&tab=serah')) ?>"><?= e($kp['kode']) ?> · <?= e($kp['nama']) ?></a><?= proyek_aktif($kp) ? '' : ' <span class="redup">· ' . e($kp['status']) . '</span>' ?></p>
+                            <?php $status_recheck_k = status_recheck($kp); ?>
+                            <p class="daftar-sub" data-recheck-proyek="<?= (int) $kp['id'] ?>"><?= $status_recheck_k['kode'] === 'selesai' ? e($status_recheck_k['ket']) : '<span class="teks-kuning">' . e($status_recheck_k['kode'] === 'belum' ? 'Belum ada recheck lapangan dari PIC' : 'Tanpa recheck lapangan') . '</span> <span class="redup">· pengembalian tetap bisa dicatat</span>' ?></p>
+                            <?php if ($jml_hilang): ?>
+                                <p class="daftar-sub teks-merah" data-hilang-proyek><?= $jml_hilang ?> unit dilaporkan hilang dan masih ditangani — tidak dicatat lewat pengembalian biasa.</p>
+                            <?php endif; ?>
+                            <ul class="unit-mini">
+                                <?php foreach ($kelompok_serah['unit'] as $u): ?>
+                                    <?php $ua = $u['alokasi']; ?>
+                                    <li data-saldo-alokasi="<?= (int) $ua['id'] ?>"<?= !empty($u['hilang']) ? ' data-hilang-alokasi' : '' ?>><span><?= e($ua['sumber'] === 'Studio' ? ($u['unit']['kode_unit'] ?? '?') : nama_barang_alokasi($ua) . ($u['jumlah'] > 1 ? ' × ' . $u['jumlah'] : '')) ?></span><?php if ($ua['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $ua['sumber']))) ?>"><?= e($ua['sumber']) ?></span> <span class="redup">keluar <?= (int) $u['jumlah_keluar'] ?> · kembali <?= (int) $u['jumlah_kembali'] ?> · sisa <?= (int) $u['jumlah'] ?></span><?php endif; ?> <?= $u['status_kembali'] === 'Kembali Sebagian' ? badge('Kembali Sebagian') : '' ?> <?= badge_recheck_alokasi($ua) ?>
+                                        <?php if (!empty($u['hilang'])): ?>
+                                            <?= badge('Hilang') ?> <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $u['hilang']['id'])) ?>"><?= e(teks_status_kehilangan($u['hilang'])) ?></a>
+                                        <?php else: ?>
+                                            <span class="redup" data-jadwal-selesai>jadwal selesai <?= e(tgl($ua['tgl_selesai'], 'singkat')) ?></span>
+                                            <?php if (boleh('kehilangan.catat') && bisa_catat_kehilangan($u)): ?> <?= tombol_modal('dialog-kehilangan', 'Catat kehilangan', data_dialog_kehilangan($ua), '', 'tautan-kecil tautan-bahaya') ?><?php endif; ?>
+                                        <?php endif; ?>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </div>
+                        <?php if ($kelola && $bisa_kembali): ?>
+                            <button type="button" class="btn btn-sekunder btn-kecil" data-buka="dialog-kembali-<?= (int) $kp['id'] ?>"><?= ikon('arrow-down-left', 16) ?><span>Terima kembali</span></button>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </section>
 </div>
 
 <section class="kartu">
-<div class="kartu-kepala">
-<div><h2>Riwayat transaksi</h2><p><?= count($transaksi) ?> transaksi. Buka baris untuk melihat barang, jumlah, dan kondisinya.</p></div>
-</div>
-<?php if (!$transaksi): ?>
-<?= kosong('Belum ada transaksi', 'Transaksi barang keluar dan kembali akan tercatat di sini.') ?>
-<?php else: ?>
-<div class="trx-daftar">
-<?php foreach ($transaksi as $trx): ?>
-<?php $unit_trx = array_sum(array_map('jumlah_detail', $trx['detail'])); ?>
-<details class="trx">
-<summary>
-<span class="ikon-bulat ikon-<?= $trx['jenis'] === 'Keluar' ? 'biru' : 'hijau' ?>"><?= ikon($trx['jenis'] === 'Keluar' ? 'arrow-up-right' : 'arrow-down-left', 16) ?></span>
-<span class="daftar-utama">
-<span class="daftar-judul"><?= e($trx['kode']) ?> · <?= e($trx['jenis'] === 'Keluar' ? 'Barang keluar' : 'Pengembalian') ?></span>
-<span class="daftar-sub"><?= e($trx['proyek']['kode'] ?? '?') ?> · <?= e(tgl($trx['waktu'], 'lengkap')) ?> · <?= $unit_trx ?> unit<?= count($trx['detail']) !== $unit_trx ? ' (' . count($trx['detail']) . ' alokasi)' : '' ?></span>
-</span>
-<span class="trx-orang kecil redup"><?= e($trx['jenis'] === 'Keluar' ? 'Diterima ' . $trx['penerima'] : 'Dicek ' . nama_pengguna($trx['petugas_id']) . (!empty($trx['penyerah']) ? ' · dari ' . $trx['penyerah'] : '')) ?></span>
-<span class="trx-panah" aria-hidden="true"><?= ikon('chevron-right', 16) ?></span>
-</summary>
-<div class="trx-isi">
-<ul class="unit-mini">
-<?php foreach ($trx['detail'] as $d): ?>
-<?php $a = cari_alokasi($d['alokasi_id']); ?>
-<li><span><?= e($a ? keterangan_sumber($a) . ' · ' . nama_barang_alokasi($a) : 'Alokasi dihapus') ?><?= jumlah_detail($d) > 1 ? ' × ' . jumlah_detail($d) : '' ?></span><?php if ($a && $a['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= e($a['sumber']) ?></span><?php endif; ?> <?= badge($d['kondisi']) ?><?= !empty($d['trx_asal']) ? ' <span class="redup">asal ' . e(cari_transaksi((int) $d['trx_asal'])['kode'] ?? '?') . '</span>' : '' ?></li>
-<?php endforeach; ?>
-</ul>
-<?php if ($trx['catatan'] !== ''): ?><p class="kecil redup">Catatan: <?= e($trx['catatan']) ?></p><?php endif; ?>
-<p class="kecil redup">Petugas: <?= e(nama_pengguna($trx['petugas_id'])) ?><?= !empty($trx['dicatat_pada']) && $trx['dicatat_pada'] !== $trx['waktu'] ? ' · dicatat ' . e(tgl($trx['dicatat_pada'], 'singkat_jam')) : '' ?></p>
-</div>
-</details>
-<?php endforeach; ?>
-</div>
-<?php endif; ?>
+    <div class="kartu-kepala">
+        <div>
+            <h2>Riwayat transaksi</h2>
+            <p><?= count($transaksi) ?> transaksi. Buka baris untuk melihat barang, jumlah, dan kondisinya.</p>
+        </div>
+    </div>
+    <?php if (!$transaksi): ?>
+        <?= kosong('Belum ada transaksi', 'Transaksi barang keluar dan kembali akan tercatat di sini.') ?>
+    <?php else: ?>
+        <div class="trx-daftar">
+            <?php foreach ($transaksi as $trx): ?>
+                <?php $unit_trx = array_sum(array_map('jumlah_detail', $trx['detail'])); ?>
+                <details class="trx">
+                    <summary>
+                        <span class="ikon-bulat ikon-<?= $trx['jenis'] === 'Keluar' ? 'biru' : 'hijau' ?>"><?= ikon($trx['jenis'] === 'Keluar' ? 'arrow-up-right' : 'arrow-down-left', 16) ?></span>
+                        <span class="daftar-utama">
+                            <span class="daftar-judul"><?= e($trx['kode']) ?> · <?= e($trx['jenis'] === 'Keluar' ? 'Barang keluar' : 'Pengembalian') ?></span>
+                            <span class="daftar-sub"><?= e($trx['proyek']['kode'] ?? '?') ?> · <?= e(tgl($trx['waktu'], 'lengkap')) ?> · <?= $unit_trx ?> unit<?= count($trx['detail']) !== $unit_trx ? ' (' . count($trx['detail']) . ' alokasi)' : '' ?></span>
+                        </span>
+                        <span class="trx-orang kecil redup"><?= e($trx['jenis'] === 'Keluar' ? 'Diterima ' . $trx['penerima'] : 'Dicek ' . nama_pengguna($trx['petugas_id']) . (!empty($trx['penyerah']) ? ' · dari ' . $trx['penyerah'] : '')) ?></span>
+                        <span class="trx-panah" aria-hidden="true"><?= ikon('chevron-right', 16) ?></span>
+                    </summary>
+                    <div class="trx-isi">
+                        <ul class="unit-mini">
+                            <?php foreach ($trx['detail'] as $d): ?>
+                                <?php $a = cari_alokasi($d['alokasi_id']); ?>
+                                <li><span><?= e($a ? keterangan_sumber($a) . ' · ' . nama_barang_alokasi($a) : 'Alokasi dihapus') ?><?= jumlah_detail($d) > 1 ? ' × ' . jumlah_detail($d) : '' ?></span><?php if ($a && $a['sumber'] !== 'Studio'): ?> <span class="sumber sumber-<?= e(strtolower(str_replace(' ', '-', $a['sumber']))) ?>"><?= e($a['sumber']) ?></span><?php endif; ?> <?= badge($d['kondisi']) ?><?= !empty($d['trx_asal']) ? ' <span class="redup">asal ' . e(cari_transaksi((int) $d['trx_asal'])['kode'] ?? '?') . '</span>' : '' ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                        <?php if ($trx['catatan'] !== ''): ?>
+                            <p class="kecil redup">Catatan: <?= e($trx['catatan']) ?></p>
+                        <?php endif; ?>
+                        <p class="kecil redup">Petugas: <?= e(nama_pengguna($trx['petugas_id'])) ?><?= !empty($trx['dicatat_pada']) && $trx['dicatat_pada'] !== $trx['waktu'] ? ' · dicatat ' . e(tgl($trx['dicatat_pada'], 'singkat_jam')) : '' ?></p>
+                    </div>
+                </details>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
 </section>
 
 <?php

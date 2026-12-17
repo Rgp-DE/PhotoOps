@@ -37,7 +37,7 @@ defined('ROOT') || exit;
 <datalist id="daftar-model-unit">
     <?php foreach (array_keys(stok_model()) as $model): ?>
         <option value="<?= e($model) ?>">
-        <?php endforeach; ?>
+    <?php endforeach; ?>
 </datalist>
 <div class="bidang">
     <label for="unit-aktif">Status unit</label>

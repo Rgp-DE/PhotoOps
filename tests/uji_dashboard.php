@@ -290,7 +290,7 @@ $harap_terbuka = (int) satu("SELECT COUNT(*) FROM proyek p JOIN persiapan_proyek
 cek('D02c Persiapan belum dikonfirmasi = proyek aktif dalam 14 hari tanpa konfirmasi dan belum ada barang keluar', kpi($hp, 'data-kpi-persiapan-terbuka') === $harap_terbuka,
     kpi($hp, 'data-kpi-persiapan-terbuka') . ' vs ' . $harap_terbuka);
 $hs = minta('pi', PI, 'pages/serah-terima.php');
-$siap_serah = preg_match('/Siap keluar<\/p><p class="kpi-angka">(\d+)</', $hs['html'], $m) ? (int) $m[1] : -1;
+$siap_serah = preg_match('/Siap keluar<\/p>\s*<p class="kpi-angka">(\d+)</', $hs['html'], $m) ? (int) $m[1] : -1;
 cek('D02d Siap diserahkan = KPI "Siap keluar" di halaman Serah Terima (definisi sama)', kpi($hp, 'data-kpi-siap-keluar') === $siap_serah, kpi($hp, 'data-kpi-siap-keluar') . ' vs ' . $siap_serah);
 $unit_rusak = kolom("SELECT kode_unit FROM perlengkapan WHERE status_aktif = 'Aktif' AND kondisi <> 'Baik'");
 cek('D02e daftar unit perlu ditindak = semua unit aktif berkondisi Maintenance/Rusak', !array_filter($unit_rusak, fn ($u) => !str_contains($hp['html'], '<span class="daftar-judul">' . $u . ' · ')),
@@ -308,7 +308,7 @@ cek('D03b proyek orang lain tidak tampil', !array_intersect($tampil, $bukan), js
 cek('D03c tidak ada informasi global inventaris/insiden/pengguna di dashboard User', bersih($hu) && !preg_match('/Insiden terbuka|Perlu tindakan|Kondisi aset|Barang belum kembali|Manajemen Pengguna/', $hu['html']));
 $aktif_rizky = (int) satu("SELECT COUNT(*) FROM proyek WHERE kode = ANY (CAST(:k AS text[])) AND status NOT IN ('Selesai', 'Dibatalkan') AND selesai::date >= :h",
     ['k' => '{' . implode(',', $milik) . '}', 'h' => HARI]);
-cek('D03d jumlah "Jadwal saya" = proyek aktif Rizky yang belum lewat', (bool) preg_match('/<h2>Jadwal saya<\/h2><p>' . $aktif_rizky . ' proyek aktif<\/p>/', $hu['html']), (string) $aktif_rizky);
+cek('D03d jumlah "Jadwal saya" = proyek aktif Rizky yang belum lewat', (bool) preg_match('/<h2>Jadwal saya<\/h2>\s*<p>' . $aktif_rizky . ' proyek aktif<\/p>/', $hu['html']), (string) $aktif_rizky);
 
 echo "\n== D05 Tautan tindakan\n";
 $masalah_tautan = [];
@@ -381,7 +381,7 @@ $hr = minta('sa', SA, 'pages/riwayat.php');
 $total_log = (int) satu('SELECT COUNT(*) FROM riwayat_aktivitas');
 cek('D10a Riwayat tanpa grafik Barang keluar vs kembali; daftar aktivitas langsung setelah saringan', bersih($hr)
     && !preg_match('/Barang keluar vs kembali|class="grafik|data-tren-serah/', $hr['html'])
-    && (bool) preg_match('/<\/form>\s*<section class="kartu">\s*<div class="kartu-kepala">\s*<div><h2>' . $total_log . ' aktivitas<\/h2>/', $hr['html']), (string) $total_log);
+    && (bool) preg_match('/<\/form>\s*<section class="kartu">\s*<div class="kartu-kepala">\s*<div>\s*<h2>' . $total_log . ' aktivitas<\/h2>/', $hr['html']), (string) $total_log);
 // Log Persiapan ditampilkan dengan teks olahan, jadi urutan diperiksa pada log lain: terbaru harus di atas yang terlama.
 $baru = kolom("SELECT keterangan FROM riwayat_aktivitas WHERE aksi <> 'Persiapan' ORDER BY waktu DESC, id DESC LIMIT 1")[0];
 $lama = kolom("SELECT keterangan FROM riwayat_aktivitas WHERE aksi <> 'Persiapan' ORDER BY waktu, id LIMIT 1")[0];
