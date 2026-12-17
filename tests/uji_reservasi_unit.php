@@ -85,6 +85,11 @@ if (($argv[1] ?? '') === '--fungsi') {
         } elseif ($argv[2] === 'batalkan') {
             // argv: proyek_id, alokasi_id — langsung ke logika (tanpa pemeriksaan halaman)
             echo json_encode(ubah_status_alokasi((int) $argv[3], (int) $argv[4], 'batalkan')['status']);
+        } elseif ($argv[2] === 'nama_proyek') {
+            // argv: proyek_id, pengguna_id — nama proyek sebagaimana dilihat pengguna itu
+            $_SESSION['user_id'] = (int) $argv[4];
+            $_SESSION['_sidik'] = sidik_uji($_SESSION['user_id']);
+            echo json_encode(nama_proyek_tertaut((int) $argv[3], ['id' => (int) $argv[4]]));
         }
     } catch (PDOException $e) {
         echo json_encode('GAGAL_PDO:' . $e->getCode());
@@ -320,6 +325,12 @@ function badge_di(string $baris, string $status, string $warna): bool
     return (bool) preg_match('/<td data-label="Pemakaian">\s*<span class="badge badge-' . preg_quote($warna, '/') . '">' . preg_quote($status, '/') . '<\/span>/', $baris);
 }
 
+// Keterangan di baris unit: teks awal lalu nama proyek yang tertaut ke Detail Proyek dengan ID itu, tab Kebutuhan & Alokasi.
+function tertaut_di(string $baris, string $awal, string $nama, int $pid, string $tab = '&amp;tab=kebutuhan'): bool
+{
+    return (bool) preg_match('/' . preg_quote($awal, '/') . '<a class="tautan-kecil" href="[^"]*pages\/proyek-detail\.php\?id=' . $pid . preg_quote($tab, '/') . '">' . preg_quote($nama, '/') . '<\/a>/', $baris);
+}
+
 echo "Database uji: {$k['dbname']}\n\n== Persiapan data uji\n";
 $kamera = unit_bebas_uji(1, 7);
 if (count($kamera) < 7) {
@@ -344,8 +355,8 @@ cek('R01a dropdown berisi unit bebas dengan label "KODE · Nama" saja (tanpa sta
 [$aA1, $m] = alokasi_studio($pA, $kA1, $U1, 'Direncanakan');
 cek('R01b proyek Draf + status Direncanakan: alokasi tersimpan dan langsung mengunci unit', $aA1 > 0, $m);
 $baris = baris_unit($K1);
-cek('R01c inventaris: ' . $K1 . ' berstatus Dialokasikan (kuning) dengan "Untuk UJIRU Alfa" dan jadwalnya',
-    badge_di($baris, 'Dialokasikan', 'kuning') && str_contains($baris, 'Untuk UJIRU Alfa · ') && !str_contains($baris, 'data-unit-konflik'), strip_tags($baris));
+cek('R01c inventaris: ' . $K1 . ' berstatus Dialokasikan (kuning) dengan "Untuk UJIRU Alfa" (tertaut ke proyeknya) dan jadwalnya',
+    badge_di($baris, 'Dialokasikan', 'kuning') && tertaut_di($baris, 'Untuk ', 'UJIRU Alfa', $pA) && str_contains(strip_tags($baris), 'Untuk UJIRU Alfa · ') && !str_contains($baris, 'data-unit-konflik'), strip_tags($baris));
 
 $kB1 = kebutuhan_uji($pB, 'UJIRU Kamera B1', 1);
 $opsi = pilihan_unit($pB, $kB1);
@@ -456,12 +467,25 @@ cek('R12 proyek dibatalkan sebelum checkout -> unit Tersedia lagi; baris alokasi
 
 echo "\n== R13–R17 FIX-05F: siklus Dialokasikan -> Dipinjam -> kembali\n";
 [$aB2, $m] = alokasi_studio($pB, $kB2, $U4);
-cek('R13a alokasi Beta: ' . $K4 . ' Dialokasikan "Untuk UJIRU Beta"', $aB2 > 0 && str_contains(baris_unit($K4), 'Untuk UJIRU Beta · '), $m);
+cek('R13a alokasi Beta: ' . $K4 . ' Dialokasikan "Untuk UJIRU Beta"', $aB2 > 0 && str_contains(strip_tags($baris = baris_unit($K4)), 'Untuk UJIRU Beta · ') && tertaut_di($baris, 'Untuk ', 'UJIRU Beta', $pB), $m);
 siapkan_proyek_uji($pB);
 $h = keluarkan($pB, $aB2);
 cek('R13b checkout reservasi milik proyek sendiri TIDAK terblokir', sisa_keluar($aB2) === 1, $h['pesan'] . $h['galat']);
 $baris = baris_unit($K4);
-cek('R13c sesudah checkout: Dipinjam (biru) dengan "Masih di UJIRU Beta" + jadwal selesai', badge_di($baris, 'Dipinjam', 'biru') && str_contains($baris, 'Masih di UJIRU Beta · jadwal selesai'), strip_tags($baris));
+cek('R13c sesudah checkout: Dipinjam (biru) dengan "Masih di UJIRU Beta" + jadwal selesai', badge_di($baris, 'Dipinjam', 'biru') && str_contains(strip_tags($baris), 'Masih di UJIRU Beta · jadwal selesai')
+    && tertaut_di($baris, 'Masih di ', 'UJIRU Beta', $pB), strip_tags($baris));
+// Rizky = PIC Beta; kru lain di luar tim Beta tidak boleh melihat proyeknya.
+$luar_tim = (int) satu("SELECT id FROM pengguna u WHERE peran = 'us' AND status = 'Aktif' AND id <> :r
+    AND NOT EXISTS (SELECT 1 FROM anggota_proyek a WHERE a.proyek_id = :p AND a.pengguna_id = u.id) ORDER BY id LIMIT 1", ['r' => RIZKY, 'p' => $pB]);
+[$milik, $asing] = paralel(['nama_proyek', (string) $pB, (string) RIZKY], ['nama_proyek', (string) $pB, (string) $luar_tim]);
+[$tiada] = paralel(['nama_proyek', '999999', (string) SA], ['nama_proyek', '999999', (string) PI]);
+cek('R13f nama proyek hanya tertaut bila proyeknya ada dan boleh dilihat; selain itu teks biasa', $luar_tim > 0 && tertaut_di($milik, '', 'UJIRU Beta', $pB, '')
+    && $asing === 'UJIRU Beta' && $tiada === 'proyek tidak ditemukan', json_encode([$milik, $asing, $tiada]));
+$h = minta('admin', SA, $D, ['id' => (string) $pB, 'tab' => 'kebutuhan']);
+$h2 = minta('admin', SA, $D, ['id' => (string) $pB]);
+cek('R13g tujuan tautan membuka tab Kebutuhan & Alokasi; Detail Proyek tanpa tab tetap membuka Ringkasan', bersih($h) && bersih($h2)
+    && (bool) preg_match('/tab=kebutuhan" class="tab aktif"/', $h['html']) && (bool) preg_match('/tab=ringkasan" class="tab aktif"/', $h2['html']));
+cek('R13e tautan proyek sama di mode satu kategori', tertaut_di(baris_unit($K4, ['kategori' => '1']), 'Masih di ', 'UJIRU Beta', $pB));
 $h = aksi_alokasi($pB, $aB2, 'batalkan_alokasi');
 // Setelah checkout persiapan beku (P20a), jadi halaman menolak lebih dulu; logika ubah_status_alokasi() juga menolak sendiri.
 [$r] = paralel(['batalkan', (string) $pB, (string) $aB2], ['batalkan', (string) $pB, (string) $aB2]);
@@ -479,7 +503,7 @@ $baris = baris_unit($K4, ['status' => 'Dipinjam']);
 // Sekarang ditolak dengan alasan yang menyebut unitnya; unit tetap Dipinjam.
 cek('R15 proyek TIDAK bisa ditandai Selesai saat unit Studio belum kembali (FIX-06); unit tetap Dipinjam',
     satu('SELECT status FROM proyek WHERE id = :p', ['p' => $pB]) !== 'Selesai' && str_contains($h['galat'], 'belum bisa ditandai Selesai') && str_contains($h['galat'], $K4)
-    && badge_di($baris, 'Dipinjam', 'biru') && str_contains($baris, 'Masih di UJIRU Beta'), $h['pesan'] . $h['galat']);
+    && badge_di($baris, 'Dipinjam', 'biru') && tertaut_di($baris, 'Masih di ', 'UJIRU Beta', $pB), $h['pesan'] . $h['galat']);
 $h = kembalikan($pB, $aB2, 'Baik');
 $baris = baris_unit($K4);
 cek('R16 dikembalikan Baik -> reservasi lepas, unit Tersedia dan bisa dialokasikan lagi',
@@ -512,7 +536,7 @@ $pE = buat_proyek_uji('UJIRU Epsilon', '2027-12-08');
 $aE = alokasi_lama_uji($pE, 'UJIRU Kamera E lama', $U1);
 $baris = baris_unit($K1);
 cek('R20 unit dengan dua reservasi lama: semua proyek disebut (tidak dipilih salah satu) + catatan konflik',
-    badge_di($baris, 'Dialokasikan', 'kuning') && str_contains($baris, 'Untuk UJIRU Alfa') && str_contains($baris, 'Juga dialokasikan untuk UJIRU Epsilon')
+    badge_di($baris, 'Dialokasikan', 'kuning') && tertaut_di($baris, 'Untuk ', 'UJIRU Alfa', $pA) && tertaut_di($baris, 'Juga dialokasikan untuk ', 'UJIRU Epsilon', $pE)
     && str_contains($baris, 'data-unit-konflik-catatan'), strip_tags($baris));
 $kE2 = kebutuhan_uji($pE, 'UJIRU Kamera E2', 1);
 cek('R20b unit konflik tidak ditawarkan ke proyek mana pun, termasuk proyek pemegang reservasi lama', ($o1 = pilihan_unit($pE, $kE2)) !== '' && !ada_opsi($o1, $U1) && ($o2 = pilihan_unit($pA, $kE1)) !== '' && !ada_opsi($o2, $U1));
@@ -527,15 +551,15 @@ keluarkan($pZ, $aZ);
 $aH = alokasi_lama_uji($pH, 'UJIRU Kamera H lama', $U7);
 $baris = baris_unit($K7);
 cek('R21a unit dipinjam + reservasi lama: Dipinjam "Masih di UJIRU Zeta" sebagai konteks utama, reservasi Eta tetap disebut',
-    sisa_keluar($aZ) === 1 && badge_di($baris, 'Dipinjam', 'biru') && str_contains($baris, 'Masih di UJIRU Zeta') && str_contains($baris, 'Juga dialokasikan untuk UJIRU Eta')
+    sisa_keluar($aZ) === 1 && badge_di($baris, 'Dipinjam', 'biru') && tertaut_di($baris, 'Masih di ', 'UJIRU Zeta', $pZ) && tertaut_di($baris, 'Juga dialokasikan untuk ', 'UJIRU Eta', $pH)
     && str_contains($baris, 'data-unit-konflik-catatan'), strip_tags($baris));
 $h = kembalikan($pZ, $aZ, 'Baik');
 $baris = baris_unit($K7);
 cek('R21b pengembalian unit data lama tidak terblokir; unit lalu Dialokasikan "Untuk UJIRU Eta"',
-    sisa_keluar($aZ) === 0 && badge_di($baris, 'Dialokasikan', 'kuning') && str_contains($baris, 'Untuk UJIRU Eta') && !str_contains($baris, 'data-unit-konflik-catatan'), $h['pesan'] . $h['galat']);
+    sisa_keluar($aZ) === 0 && badge_di($baris, 'Dialokasikan', 'kuning') && tertaut_di($baris, 'Untuk ', 'UJIRU Eta', $pH) && !str_contains($baris, 'data-unit-konflik-catatan'), $h['pesan'] . $h['galat']);
 siapkan_proyek_uji($pH);
 $h = keluarkan($pH, $aH);
-cek('R22 proyek pemegang reservasi lama tetap bisa checkout unitnya sendiri', sisa_keluar($aH) === 1 && str_contains(baris_unit($K7), 'Masih di UJIRU Eta'), $h['pesan'] . $h['galat']);
+cek('R22 proyek pemegang reservasi lama tetap bisa checkout unitnya sendiri', sisa_keluar($aH) === 1 && tertaut_di(baris_unit($K7), 'Masih di ', 'UJIRU Eta', $pH), $h['pesan'] . $h['galat']);
 kembalikan($pH, $aH, 'Baik');
 
 echo "\n== R23 Hak akses dan CSRF\n";

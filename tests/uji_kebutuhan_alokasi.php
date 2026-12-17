@@ -683,7 +683,7 @@ cek('K17d alokasi yang sudah keluar (serah terima di browser ini) dikunci', (int
 $h = minta('admin', SA, 'pages/perlengkapan.php');
 $pos = strpos($h['html'], '<strong>' . $kode_u4 . '</strong>');
 cek('K17e unit yang keluar tampil Dipinjam di Inventaris browser yang mencatatnya, dengan nama proyek peminjam', bersih($h) && $pos !== false
-    && str_contains(substr($h['html'], $pos, 1500), 'Dipinjam') && str_contains(substr($h['html'], $pos, 1500), 'Masih di UJI3C Gamma'));
+    && str_contains(substr($h['html'], $pos, 1500), 'Dipinjam') && str_contains(strip_tags(substr($h['html'], $pos, 1500)), 'Masih di UJI3C Gamma'));
 $kF = tambah_kebutuhan('admin', $pF, 'UJI3C Kamera F', 1, 1)['id'];
 $h = minta('admin', SA, $D, ['id' => (string) $pF, 'tab' => 'kebutuhan']);
 // Sebelumnya unit yang masih keluar tampil di dialog proyek lain dengan catatan "Masih keluar di ...". FIX-05A: unit yang

@@ -662,6 +662,7 @@ judul_halaman('Perlengkapan', $tab === 'eksternal' ? 'Barang Rental dan Milik Kr
         // Satu kategori dipilih: tabelnya langsung tampil tanpa kepala, karena nama kategorinya sudah terlihat di saringan.
         $per_kategori = $f_kategori === '';
         $terbuka_kat = $kata !== '';
+        $isi_ket = fn (array $k) => e($k['awal']) . ($k['proyek_id'] !== null ? nama_proyek_tertaut($k['proyek_id'], $pengguna, 'kebutuhan') : '') . e($k['akhir']);
         ?>
         <div class="eks-daftar">
             <?php foreach (semua_kategori() as $kat): ?>
@@ -706,11 +707,11 @@ judul_halaman('Perlengkapan', $tab === 'eksternal' ? 'Barang Rental dan Milik Kr
                                             <td data-label="Kondisi"><?= badge($u['kondisi']) ?></td>
                                             <td data-label="Pemakaian">
                                                 <?= badge($status) ?>
-                                                <?php if ($ket['utama'] !== ''): ?>
-                                                    <div class="kecil <?= $ket['hilang'] ? 'teks-merah' : 'redup' ?> teks-pecah" data-unit-di-proyek><?= e($ket['utama']) ?><?php if ($ket['hilang']): ?> · <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $ket['hilang']['id'])) ?>">Lihat laporan</a><?php endif; ?></div>
+                                                <?php if ($ket['utama']): ?>
+                                                    <div class="kecil <?= $ket['hilang'] ? 'teks-merah' : 'redup' ?> teks-pecah" data-unit-di-proyek><?= $isi_ket($ket['utama']) ?><?php if ($ket['hilang']): ?> · <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $ket['hilang']['id'])) ?>">Lihat laporan</a><?php endif; ?></div>
                                                 <?php endif; ?>
                                                 <?php foreach ($ket['lain'] as $baris_lain): ?>
-                                                    <div class="kecil teks-kuning teks-pecah" data-unit-konflik><?= e($baris_lain) ?></div>
+                                                    <div class="kecil teks-kuning teks-pecah" data-unit-konflik><?= $isi_ket($baris_lain) ?></div>
                                                 <?php endforeach; ?>
                                                 <?php if ($ket['konflik']): ?>
                                                     <div class="kecil teks-kuning" data-unit-konflik-catatan>Data lama: unit terikat lebih dari satu proyek. Batalkan atau ganti alokasi yang tidak dipakai.</div>
