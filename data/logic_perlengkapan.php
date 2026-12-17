@@ -378,41 +378,44 @@ function alokasi_keluar_unit(int $unit_id): ?array
 
 // Keterangan proyek untuk status pemakaian (nama acara dari relasi proyek, bukan kode). Data lama bisa memiliki lebih dari
 // satu reservasi atau reservasi di samping peminjaman; semuanya disebut agar konflik terlihat, tidak dipilih salah satu.
-// Hasil: ['utama' => teks, 'lain' => [teks...], 'konflik' => bool].
+// Hasil: ['utama' => keterangan|null, 'lain' => [keterangan...], 'konflik' => bool]. Satu keterangan = ['awal' => teks,
+// 'proyek_id' => id proyek dari alokasi sumber status (null = tanpa nama proyek), 'akhir' => teks]; halaman menyisipkan nama
+// proyeknya di antara kedua teks lewat nama_proyek_tertaut().
 // FIX-06: unit Hilang memakai laporan kehilangan terakhirnya sebagai konteks utama ('hilang' => laporan): nama proyek tempat
 // barang hilang dan status penanganannya. Reservasi lain yang masih tercatat ditampilkan sebagai peringatan (unit tidak bisa
 // dipakai; alokasinya perlu dibatalkan atau diganti), bukan sebagai konflik data lama.
 function keterangan_status_unit(int $unit_id): array
 {
     $info = info_status_unit($unit_id);
-    $nama = fn (array $a) => cari_proyek($a['proyek_id'])['nama'] ?? 'proyek tidak ditemukan';
+    $teks = fn (string $isi) => ['awal' => $isi, 'proyek_id' => null, 'akhir' => ''];
+    $di_proyek = fn (string $awal, array $a, string $akhir = '') => ['awal' => $awal, 'proyek_id' => (int) $a['proyek_id'], 'akhir' => $akhir];
     $unit = cari_perlengkapan($unit_id);
     if ($unit && $unit['kondisi'] === 'Hilang') {
         $ins = insiden_hilang_unit($unit_id);
         $p = $ins && $ins['proyek_id'] ? cari_proyek($ins['proyek_id']) : null;
-        $hasil = ['utama' => '', 'lain' => [], 'konflik' => false, 'hilang' => $ins];
+        $hasil = ['utama' => null, 'lain' => [], 'konflik' => false, 'hilang' => $ins];
         if ($ins) {
-            $hasil['utama'] = 'Hilang saat ' . ($p['nama'] ?? 'proyek tidak ditemukan') . ' · ' . teks_status_kehilangan($ins)
-                . ($ins['status'] !== 'Selesai' ? ' · masih menjadi tanggungan proyek' : '');
+            $hasil['utama'] = $teks('Hilang saat ' . ($p['nama'] ?? 'proyek tidak ditemukan') . ' · ' . teks_status_kehilangan($ins)
+                . ($ins['status'] !== 'Selesai' ? ' · masih menjadi tanggungan proyek' : ''));
         }
         foreach ($info['reservasi'] as $a) {
-            $hasil['lain'][] = 'Masih dialokasikan untuk ' . $nama($a) . ' · ' . rentang_tgl($a['tgl_mulai'], $a['tgl_selesai']) . ' — unit hilang, ganti atau batalkan alokasinya';
+            $hasil['lain'][] = $teks('Masih dialokasikan untuk ' . (cari_proyek($a['proyek_id'])['nama'] ?? 'proyek tidak ditemukan') . ' · ' . rentang_tgl($a['tgl_mulai'], $a['tgl_selesai']) . ' — unit hilang, ganti atau batalkan alokasinya');
         }
         return $hasil;
     }
-    $hasil = ['utama' => '', 'lain' => [], 'konflik' => count($info['pinjam']) + count($info['reservasi']) > 1, 'hilang' => null];
+    $hasil = ['utama' => null, 'lain' => [], 'konflik' => count($info['pinjam']) + count($info['reservasi']) > 1, 'hilang' => null];
     if ($info['pinjam']) {
         $p = $info['pinjam'][0];
-        $hasil['utama'] = 'Masih di ' . $nama($p) . ' · jadwal selesai ' . tgl($p['tgl_selesai'], 'singkat');
+        $hasil['utama'] = $di_proyek('Masih di ', $p, ' · jadwal selesai ' . tgl($p['tgl_selesai'], 'singkat'));
         foreach (array_slice($info['pinjam'], 1) as $a) {
-            $hasil['lain'][] = 'Juga tercatat keluar di ' . $nama($a);
+            $hasil['lain'][] = $di_proyek('Juga tercatat keluar di ', $a);
         }
     } elseif ($info['reservasi']) {
         $r = array_shift($info['reservasi']);
-        $hasil['utama'] = 'Untuk ' . $nama($r) . ' · ' . rentang_tgl($r['tgl_mulai'], $r['tgl_selesai']);
+        $hasil['utama'] = $di_proyek('Untuk ', $r, ' · ' . rentang_tgl($r['tgl_mulai'], $r['tgl_selesai']));
     }
     foreach ($info['reservasi'] as $a) {
-        $hasil['lain'][] = 'Juga dialokasikan untuk ' . $nama($a) . ' · ' . rentang_tgl($a['tgl_mulai'], $a['tgl_selesai']);
+        $hasil['lain'][] = $di_proyek('Juga dialokasikan untuk ', $a, ' · ' . rentang_tgl($a['tgl_mulai'], $a['tgl_selesai']));
     }
     return $hasil;
 }

@@ -112,6 +112,20 @@ function boleh_lihat_proyek(array $proyek, array $pengguna): bool
     return boleh('proyek.semua') || in_array((int) $proyek['id'], id_proyek_pengguna($pengguna['id']), true);
 }
 
+// Nama proyek (HTML) sebagai tautan ke Detail Proyek. Teks biasa bila proyeknya tidak ada atau tidak boleh dilihat pengguna;
+// hak aksesnya tetap diperiksa lagi oleh halaman tujuan. $tab = kunci tab yang dibuka (kosong: tab bawaan Detail Proyek).
+function nama_proyek_tertaut(int $proyek_id, array $pengguna, string $tab = ''): string
+{
+    $proyek = cari_proyek($proyek_id);
+    if (!$proyek) {
+        return 'proyek tidak ditemukan';
+    }
+    if (!boleh('proyek.lihat') || !boleh_lihat_proyek($proyek, $pengguna)) {
+        return e($proyek['nama']);
+    }
+    return '<a class="tautan-kecil" href="' . e(url('pages/proyek-detail.php?id=' . $proyek['id'] . ($tab !== '' ? '&tab=' . $tab : ''))) . '">' . e($proyek['nama']) . '</a>';
+}
+
 function urutkan_proyek(array $daftar): array
 {
     usort($daftar, function ($a, $b) {
