@@ -1449,7 +1449,8 @@ button.tautan-kecil:focus-visible {
 }
 
 /* Barang eksternal per proyek (FIX-04): satu kartu per proyek, isinya bisa dibuka/tutup (accordion). Tombol pembuka
-   dan tautan "Buka persiapan" bersebelahan, bukan bersarang, sehingga mengeklik tautan tidak membuka/menutup kelompok. */
+   dan tautan "Buka persiapan" bersebelahan, bukan bersarang, sehingga mengeklik tautan tidak membuka/menutup kelompok.
+   Dipakai juga oleh Unit inventaris: satu accordion per kategori. */
 .eks-daftar {
     display: flex;
     flex-direction: column;
@@ -1517,6 +1518,7 @@ button.tautan-kecil:focus-visible {
 
 .eks-ket {
     font-size: 13px;
+    font-weight: 400;
     color: var(--muted);
 }
 
@@ -1526,6 +1528,11 @@ button.tautan-kecil:focus-visible {
 
 .eks-isi {
     border-top: 1px solid var(--line);
+}
+
+/* Tabel tanpa kepala kartu (Unit inventaris, satu kategori): latar kepala tabel mengikuti sudut kartu. */
+.isi-tanpa-kepala .tabel-wrap {
+    border-radius: calc(var(--radius-kartu) - 1px);
 }
 
 @media (max-width: 720px) {

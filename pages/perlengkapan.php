@@ -656,68 +656,84 @@ judul_halaman('Perlengkapan', $tab === 'eksternal' ? 'Barang Rental dan Milik Kr
 
     <?php if (!$unit_tampil): ?>
         <section class="kartu"><?= kosong('Tidak ada unit yang cocok', 'Ubah saringan atau kata kunci pencarian.') ?></section>
-    <?php endif; ?>
-
-    <?php foreach (semua_kategori() as $kat): ?>
-        <?php $unit_kat = array_filter($unit_tampil, fn ($u) => (int) $u['kategori_id'] === (int) $kat['id']); ?>
-        <?php if (!$unit_kat) { continue; } ?>
-        <?php usort($unit_kat, fn ($a, $b) => strcmp($a['kode_unit'], $b['kode_unit'])); ?>
-        <section class="kartu">
-            <div class="kartu-kepala">
-                <div>
-                    <h2><?= e($kat['nama']) ?></h2>
-                    <p><?= e($kat['kode_awalan']) ?> · <?= count($unit_kat) ?> unit · <?= e($kat['deskripsi']) ?></p>
-                </div>
-            </div>
-            <div class="tabel-wrap">
-                <table class="tabel tabel-kartu">
-                    <thead>
-                        <tr>
-                            <th>Unit</th>
-                            <th>Kondisi</th>
-                            <th>Pemakaian</th>
-                            <?= $kelola ? '<th><span class="sr">Aksi</span></th>' : '' ?>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($unit_kat as $u): ?>
-                            <?php
-                            $status = status_pemakaian($u);
-                            $ket = keterangan_status_unit((int) $u['id']);
-                            ?>
-                            <tr>
-                                <td data-label="Unit">
-                                    <strong><?= e($u['kode_unit']) ?></strong> <?= $u['status_aktif'] !== 'Aktif' ? badge('Nonaktif') : '' ?>
-                                    <div class="kecil redup"><?= e($u['nama']) ?> · <?= e($u['merek']) ?><?= $u['catatan'] !== '' ? ' · ' . e($u['catatan']) : '' ?></div>
-                                </td>
-                                <td data-label="Kondisi"><?= badge($u['kondisi']) ?></td>
-                                <td data-label="Pemakaian">
-                                    <?= badge($status) ?>
-                                    <?php if ($ket['utama'] !== ''): ?>
-                                        <div class="kecil <?= $ket['hilang'] ? 'teks-merah' : 'redup' ?> teks-pecah" data-unit-di-proyek><?= e($ket['utama']) ?><?php if ($ket['hilang']): ?> · <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $ket['hilang']['id'])) ?>">Lihat laporan</a><?php endif; ?></div>
-                                    <?php endif; ?>
-                                    <?php foreach ($ket['lain'] as $baris_lain): ?>
-                                        <div class="kecil teks-kuning teks-pecah" data-unit-konflik><?= e($baris_lain) ?></div>
+    <?php else: ?>
+        <?php
+        // Semua kategori: satu accordion per kategori (pola yang sama dengan Barang eksternal), tertutup kecuali sedang mencari.
+        // Satu kategori dipilih: tabelnya langsung tampil tanpa kepala, karena nama kategorinya sudah terlihat di saringan.
+        $per_kategori = $f_kategori === '';
+        $terbuka_kat = $kata !== '';
+        ?>
+        <div class="eks-daftar">
+            <?php foreach (semua_kategori() as $kat): ?>
+                <?php $unit_kat = array_filter($unit_tampil, fn ($u) => (int) $u['kategori_id'] === (int) $kat['id']); ?>
+                <?php if (!$unit_kat) { continue; } ?>
+                <?php usort($unit_kat, fn ($a, $b) => strcmp($a['kode_unit'], $b['kode_unit'])); ?>
+                <section class="kartu" data-unit-kategori="<?= (int) $kat['id'] ?>">
+                    <?php if ($per_kategori): ?>
+                        <h2 class="eks-kepala">
+                            <button type="button" class="eks-toggle" aria-expanded="<?= $terbuka_kat ? 'true' : 'false' ?>" aria-controls="unit-isi-<?= (int) $kat['id'] ?>" data-eks-toggle>
+                                <span class="eks-panah" aria-hidden="true"><?= ikon('chevron-right', 18) ?></span>
+                                <span class="eks-info">
+                                    <span class="eks-nama"><?= e($kat['nama']) ?></span>
+                                    <span class="eks-ket"><?= e($kat['kode_awalan']) ?> · <?= count($unit_kat) ?> unit · <?= e($kat['deskripsi']) ?></span>
+                                </span>
+                            </button>
+                        </h2>
+                    <?php endif; ?>
+                    <div class="<?= $per_kategori ? 'eks-isi' : 'isi-tanpa-kepala' ?>" id="unit-isi-<?= (int) $kat['id'] ?>"<?= $per_kategori && !$terbuka_kat ? ' hidden' : '' ?>>
+                        <div class="tabel-wrap">
+                            <table class="tabel tabel-kartu">
+                                <caption class="sr">Unit <?= e($kat['nama']) ?></caption>
+                                <thead>
+                                    <tr>
+                                        <th>Unit</th>
+                                        <th>Kondisi</th>
+                                        <th>Pemakaian</th>
+                                        <?= $kelola ? '<th><span class="sr">Aksi</span></th>' : '' ?>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($unit_kat as $u): ?>
+                                        <?php
+                                        $status = status_pemakaian($u);
+                                        $ket = keterangan_status_unit((int) $u['id']);
+                                        ?>
+                                        <tr>
+                                            <td data-label="Unit">
+                                                <strong><?= e($u['kode_unit']) ?></strong> <?= $u['status_aktif'] !== 'Aktif' ? badge('Nonaktif') : '' ?>
+                                                <div class="kecil redup"><?= e($u['nama']) ?> · <?= e($u['merek']) ?><?= $u['catatan'] !== '' ? ' · ' . e($u['catatan']) : '' ?></div>
+                                            </td>
+                                            <td data-label="Kondisi"><?= badge($u['kondisi']) ?></td>
+                                            <td data-label="Pemakaian">
+                                                <?= badge($status) ?>
+                                                <?php if ($ket['utama'] !== ''): ?>
+                                                    <div class="kecil <?= $ket['hilang'] ? 'teks-merah' : 'redup' ?> teks-pecah" data-unit-di-proyek><?= e($ket['utama']) ?><?php if ($ket['hilang']): ?> · <a class="tautan-kecil" href="<?= e(url('pages/perlengkapan.php?tab=insiden#insiden-' . (int) $ket['hilang']['id'])) ?>">Lihat laporan</a><?php endif; ?></div>
+                                                <?php endif; ?>
+                                                <?php foreach ($ket['lain'] as $baris_lain): ?>
+                                                    <div class="kecil teks-kuning teks-pecah" data-unit-konflik><?= e($baris_lain) ?></div>
+                                                <?php endforeach; ?>
+                                                <?php if ($ket['konflik']): ?>
+                                                    <div class="kecil teks-kuning" data-unit-konflik-catatan>Data lama: unit terikat lebih dari satu proyek. Batalkan atau ganti alokasi yang tidak dipakai.</div>
+                                                <?php endif; ?>
+                                            </td>
+                                            <?php if ($kelola): ?>
+                                                <td class="kolom-aksi">
+                                                    <div class="aksi-baris">
+                                                        <?= tombol_ikon_modal('dialog-unit', 'Ubah ' . $u['kode_unit'], ['id' => $u['id'], 'kategori_id' => $u['kategori_id'], 'nama' => $u['nama'], 'merek' => $u['merek'], 'kondisi' => $u['kondisi'], 'status_aktif' => $u['status_aktif'], 'catatan' => $u['catatan'], '_judul' => 'Ubah ' . $u['kode_unit']], 'pencil') ?>
+                                                        <?= tombol_konfirmasi(['label' => 'Hapus ' . $u['kode_unit'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_unit', 'id' => $u['id'], 'judul' => 'Hapus ' . $u['kode_unit'] . '?', 'pesan' => 'Unit inventaris tidak dihapus permanen agar riwayat alokasi, serah terima, dan insidennya tetap utuh. Unit yang tidak dipakai lagi sebaiknya dinonaktifkan.', 'tombol' => 'Hapus unit']) ?>
+                                                    </div>
+                                                </td>
+                                            <?php endif; ?>
+                                        </tr>
                                     <?php endforeach; ?>
-                                    <?php if ($ket['konflik']): ?>
-                                        <div class="kecil teks-kuning" data-unit-konflik-catatan>Data lama: unit terikat lebih dari satu proyek. Batalkan atau ganti alokasi yang tidak dipakai.</div>
-                                    <?php endif; ?>
-                                </td>
-                                <?php if ($kelola): ?>
-                                    <td class="kolom-aksi">
-                                        <div class="aksi-baris">
-                                            <?= tombol_ikon_modal('dialog-unit', 'Ubah ' . $u['kode_unit'], ['id' => $u['id'], 'kategori_id' => $u['kategori_id'], 'nama' => $u['nama'], 'merek' => $u['merek'], 'kondisi' => $u['kondisi'], 'status_aktif' => $u['status_aktif'], 'catatan' => $u['catatan'], '_judul' => 'Ubah ' . $u['kode_unit']], 'pencil') ?>
-                                            <?= tombol_konfirmasi(['label' => 'Hapus ' . $u['kode_unit'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_unit', 'id' => $u['id'], 'judul' => 'Hapus ' . $u['kode_unit'] . '?', 'pesan' => 'Unit inventaris tidak dihapus permanen agar riwayat alokasi, serah terima, dan insidennya tetap utuh. Unit yang tidak dipakai lagi sebaiknya dinonaktifkan.', 'tombol' => 'Hapus unit']) ?>
-                                        </div>
-                                    </td>
-                                <?php endif; ?>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
 <?php endif; ?>
 
 <?php if ($tab === 'insiden'): ?>
