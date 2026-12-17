@@ -26,9 +26,9 @@ define('HARI_INI', tanggal_aplikasi());
 // Session dimulai sesudah koneksi tersedia, karena mode produksi menyimpannya di PostgreSQL (includes/sesi.php).
 mulai_sesi();
 
-// Sejak Sprint Backend 4C semua data bisnis (termasuk insiden dan riwayat) hanya ada di PostgreSQL. Session dipakai untuk
-// login (user_id), CSRF, flash, isian form sesaat, dan sandi sementara. Salinan data prototipe dari versi lama
-// ($_SESSION['db'], 'db_versi') dibuang bila masih ada di session browser.
+// Semua data bisnis (termasuk insiden dan riwayat) hanya ada di PostgreSQL. Session dipakai untuk login (user_id), CSRF,
+// flash, isian form sesaat, dan sandi sementara. Salinan data prototipe lama ($_SESSION['db'], 'db_versi') dibuang bila
+// masih ada di session browser.
 unset($_SESSION['db'], $_SESSION['db_versi']);
 
 // Sesudah POST yang mengubah data di PostgreSQL, konfirmasi persiapan yang syaratnya tidak lagi terpenuhi (misalnya unit

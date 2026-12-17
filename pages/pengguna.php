@@ -174,74 +174,89 @@ require ROOT . '/includes/layout_head.php';
 judul_halaman('Manajemen Pengguna', 'Akun yang bisa masuk ke PhotoOps beserta perannya.', tombol_modal('dialog-pengguna', 'Tambah pengguna', ['_judul' => 'Tambah pengguna'], 'user-plus'));
 ?>
 <?php if ($sandi_sementara): ?>
-<div class="pemberitahuan pemberitahuan-sukses" role="status" data-sandi-sementara>
-<?= ikon('key-round') ?>
-<span><?= $sandi_sementara['jenis'] === 'baru' ? 'Akun ' . e($sandi_sementara['nama']) . ' dibuat.' : 'Kata sandi ' . e($sandi_sementara['nama']) . ' direset.' ?>
-Kata sandi sementara untuk <strong>@<?= e($sandi_sementara['username']) ?></strong>: <strong class="sandi-sementara"><?= e($sandi_sementara['sandi']) ?></strong>
-— catat dan sampaikan langsung ke yang bersangkutan. Kata sandi ini hanya ditampilkan sekali.</span>
-</div>
+    <div class="pemberitahuan pemberitahuan-sukses" role="status" data-sandi-sementara>
+        <?= ikon('key-round') ?>
+        <span><?= $sandi_sementara['jenis'] === 'baru' ? 'Akun ' . e($sandi_sementara['nama']) . ' dibuat.' : 'Kata sandi ' . e($sandi_sementara['nama']) . ' direset.' ?>
+            Kata sandi sementara untuk <strong>@<?= e($sandi_sementara['username']) ?></strong>: <strong class="sandi-sementara"><?= e($sandi_sementara['sandi']) ?></strong>
+        — catat dan sampaikan langsung ke yang bersangkutan. Kata sandi ini hanya ditampilkan sekali.</span>
+    </div>
 <?php endif; ?>
 <section class="kartu">
-<div class="kartu-kepala kartu-kepala-saring">
-<nav class="chip-bar" aria-label="Saring peran">
-<a href="<?= e($tautan_peran('')) ?>" class="chip<?= $f_peran === '' ? ' aktif' : '' ?>">Semua <span class="chip-angka"><?= count($semua) ?></span></a>
-<?php foreach (daftar_peran() as $kode => $nama): ?>
-<a href="<?= e($tautan_peran($kode)) ?>" class="chip<?= $f_peran === $kode ? ' aktif' : '' ?>"><?= e($nama) ?> <span class="chip-angka"><?= count(array_filter($semua, fn ($p) => $p['peran'] === $kode)) ?></span></a>
-<?php endforeach; ?>
-</nav>
-<form method="get" class="saring-pengguna" role="search">
-<input type="hidden" name="peran" value="<?= e($f_peran) ?>">
-<label class="sr" for="saring-status-akun">Status akun</label>
-<select id="saring-status-akun" name="status" data-kirim-otomatis>
-<?= opsi(['Aktif' => 'Aktif', 'Nonaktif' => 'Nonaktif', 'Semua' => 'Semua status'], $f_status) ?>
-</select>
-<div class="cari">
-<?= ikon('search', 16) ?>
-<label class="sr" for="cari-pengguna">Cari pengguna</label>
-<input id="cari-pengguna" type="search" name="q" value="<?= e($kata) ?>" placeholder="Nama, username, email">
-</div>
-</form>
-</div>
-<?php if (!$tampil): ?>
-<?= kosong('Tidak ada pengguna yang cocok', 'Ubah saringan atau kata kunci.') ?>
-<?php else: ?>
-<div class="tabel-wrap">
-<table class="tabel tabel-kartu tabel-pengguna">
-<thead><tr><th>Pengguna</th><th>Kontak</th><th>Peran</th><th class="angka">Proyek</th><th>Status</th><th><span class="sr">Aksi</span></th></tr></thead>
-<tbody>
-<?php foreach ($tampil as $p): ?>
-<?php $diri = (int) $p['id'] === (int) $pengguna['id']; ?>
-<tr<?= $p['status'] !== 'Aktif' ? ' class="baris-redup"' : '' ?>>
-<td data-label="Pengguna">
-<div class="orang">
-<span class="avatar avatar-kecil" aria-hidden="true"><?= e(inisial($p['nama'])) ?></span>
-<div><strong><?= e($p['nama']) ?></strong><?= $diri ? ' <span class="redup">(Anda)</span>' : '' ?><div class="kecil redup">@<?= e($p['username']) ?></div></div>
-</div>
-</td>
-<td data-label="Kontak"><?= e($p['email']) ?><div class="kecil redup"><?= e($p['telepon'] !== '' ? $p['telepon'] : '—') ?></div></td>
-<td data-label="Peran"><?= badge(nama_peran($p['peran'])) ?><?= $p['peran'] === 'us' ? '<div class="kecil redup">' . e($p['jenis_anggota']) . '</div>' : '' ?></td>
-<td data-label="Proyek" class="angka"><?= $p['peran'] === 'us' ? count(id_proyek_pengguna($p['id'])) : '—' ?></td>
-<td data-label="Status"><?= badge($p['status']) ?></td>
-<td class="kolom-aksi">
-<div class="aksi-baris">
-<?= tombol_ikon_modal('dialog-pengguna', 'Ubah ' . $p['nama'], ['id' => $p['id'], 'nama' => $p['nama'], 'username' => $p['username'], 'email' => $p['email'], 'telepon' => $p['telepon'], 'peran' => $p['peran'], 'jenis_anggota' => $p['jenis_anggota'], '_judul' => 'Ubah pengguna'], 'pencil') ?>
-<?php if (!$diri): ?>
-<?= tombol_konfirmasi(['label' => 'Reset kata sandi ' . $p['nama'], 'ikon' => 'key-round', 'hanya_ikon' => true, 'aksi' => 'reset_sandi', 'id' => $p['id'], 'judul' => 'Reset kata sandi?', 'pesan' => 'Kata sandi lama ' . $p['nama'] . ' langsung tidak berlaku. Kata sandi sementara baru dibuat acak dan hanya ditampilkan sekali.', 'tombol' => 'Reset kata sandi', 'aman' => true]) ?>
-<?= tombol_konfirmasi(['label' => ($p['status'] === 'Aktif' ? 'Nonaktifkan ' : 'Aktifkan ') . $p['nama'], 'ikon' => 'power', 'hanya_ikon' => true, 'aksi' => 'ubah_status', 'id' => $p['id'], 'judul' => $p['status'] === 'Aktif' ? 'Nonaktifkan akun?' : 'Aktifkan akun?', 'pesan' => $p['status'] === 'Aktif' ? $p['nama'] . ' tidak bisa masuk sampai diaktifkan lagi. Datanya di proyek tetap tersimpan.' : $p['nama'] . ' bisa masuk kembali.', 'tombol' => $p['status'] === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan', 'aman' => $p['status'] !== 'Aktif']) ?>
-<?php if (!HAPUS_PERMANEN_TERSEDIA): ?>
-<button type="button" class="tombol-ikon tombol-ikon-kecil" aria-disabled="true" aria-label="Hapus <?= e($p['nama']) ?> tidak tersedia; nonaktifkan akun." title="Hapus permanen akun belum diaktifkan agar riwayatnya tetap utuh. Gunakan Nonaktifkan akun."><?= ikon('trash-2', 16) ?></button>
-<?php else: ?>
-<?= tombol_konfirmasi(['label' => 'Hapus ' . $p['nama'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_pengguna', 'id' => $p['id'], 'judul' => 'Hapus akun permanen?', 'pesan' => 'Akun ' . $p['nama'] . ' (@' . $p['username'] . ') dihapus permanen dan tidak bisa dikembalikan. Akun yang sudah dipakai di proyek, serah terima, insiden, atau riwayat akan ditolak — nonaktifkan saja.', 'tombol' => 'Hapus permanen']) ?>
-<?php endif; ?>
-<?php endif; ?>
-</div>
-</td>
-</tr>
-<?php endforeach; ?>
-</tbody>
-</table>
-</div>
-<?php endif; ?>
+    <div class="kartu-kepala kartu-kepala-saring">
+        <nav class="chip-bar" aria-label="Saring peran">
+            <a href="<?= e($tautan_peran('')) ?>" class="chip<?= $f_peran === '' ? ' aktif' : '' ?>">Semua <span class="chip-angka"><?= count($semua) ?></span></a>
+            <?php foreach (daftar_peran() as $kode => $nama): ?>
+                <a href="<?= e($tautan_peran($kode)) ?>" class="chip<?= $f_peran === $kode ? ' aktif' : '' ?>"><?= e($nama) ?> <span class="chip-angka"><?= count(array_filter($semua, fn ($p) => $p['peran'] === $kode)) ?></span></a>
+            <?php endforeach; ?>
+        </nav>
+        <form method="get" class="saring-pengguna" role="search">
+            <input type="hidden" name="peran" value="<?= e($f_peran) ?>">
+            <label class="sr" for="saring-status-akun">Status akun</label>
+            <select id="saring-status-akun" name="status" data-kirim-otomatis>
+                <?= opsi(['Aktif' => 'Aktif', 'Nonaktif' => 'Nonaktif', 'Semua' => 'Semua status'], $f_status) ?>
+            </select>
+            <div class="cari">
+                <?= ikon('search', 16) ?>
+                <label class="sr" for="cari-pengguna">Cari pengguna</label>
+                <input id="cari-pengguna" type="search" name="q" value="<?= e($kata) ?>" placeholder="Nama, username, email">
+            </div>
+        </form>
+    </div>
+    <?php if (!$tampil): ?>
+        <?= kosong('Tidak ada pengguna yang cocok', 'Ubah saringan atau kata kunci.') ?>
+    <?php else: ?>
+        <div class="tabel-wrap">
+            <table class="tabel tabel-kartu tabel-pengguna">
+                <thead>
+                    <tr>
+                        <th>Pengguna</th>
+                        <th>Kontak</th>
+                        <th>Peran</th>
+                        <th class="angka">Proyek</th>
+                        <th>Status</th>
+                        <th><span class="sr">Aksi</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($tampil as $p): ?>
+                        <?php $diri = (int) $p['id'] === (int) $pengguna['id']; ?>
+                        <tr<?= $p['status'] !== 'Aktif' ? ' class="baris-redup"' : '' ?>>
+                            <td data-label="Pengguna">
+                                <div class="orang">
+                                    <span class="avatar avatar-kecil" aria-hidden="true"><?= e(inisial($p['nama'])) ?></span>
+                                    <div>
+                                        <strong><?= e($p['nama']) ?></strong><?= $diri ? ' <span class="redup">(Anda)</span>' : '' ?>
+                                        <div class="kecil redup">@<?= e($p['username']) ?></div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td data-label="Kontak">
+                                <?= e($p['email']) ?>
+                                <div class="kecil redup"><?= e($p['telepon'] !== '' ? $p['telepon'] : '—') ?></div>
+                            </td>
+                            <td data-label="Peran"><?= badge(nama_peran($p['peran'])) ?><?= $p['peran'] === 'us' ? '<div class="kecil redup">' . e($p['jenis_anggota']) . '</div>' : '' ?></td>
+                            <td data-label="Proyek" class="angka"><?= $p['peran'] === 'us' ? count(id_proyek_pengguna($p['id'])) : '—' ?></td>
+                            <td data-label="Status"><?= badge($p['status']) ?></td>
+                            <td class="kolom-aksi">
+                                <div class="aksi-baris">
+                                    <?= tombol_ikon_modal('dialog-pengguna', 'Ubah ' . $p['nama'], ['id' => $p['id'], 'nama' => $p['nama'], 'username' => $p['username'], 'email' => $p['email'], 'telepon' => $p['telepon'], 'peran' => $p['peran'], 'jenis_anggota' => $p['jenis_anggota'], '_judul' => 'Ubah pengguna'], 'pencil') ?>
+                                    <?php if (!$diri): ?>
+                                        <?= tombol_konfirmasi(['label' => 'Reset kata sandi ' . $p['nama'], 'ikon' => 'key-round', 'hanya_ikon' => true, 'aksi' => 'reset_sandi', 'id' => $p['id'], 'judul' => 'Reset kata sandi?', 'pesan' => 'Kata sandi lama ' . $p['nama'] . ' langsung tidak berlaku. Kata sandi sementara baru dibuat acak dan hanya ditampilkan sekali.', 'tombol' => 'Reset kata sandi', 'aman' => true]) ?>
+                                        <?= tombol_konfirmasi(['label' => ($p['status'] === 'Aktif' ? 'Nonaktifkan ' : 'Aktifkan ') . $p['nama'], 'ikon' => 'power', 'hanya_ikon' => true, 'aksi' => 'ubah_status', 'id' => $p['id'], 'judul' => $p['status'] === 'Aktif' ? 'Nonaktifkan akun?' : 'Aktifkan akun?', 'pesan' => $p['status'] === 'Aktif' ? $p['nama'] . ' tidak bisa masuk sampai diaktifkan lagi. Datanya di proyek tetap tersimpan.' : $p['nama'] . ' bisa masuk kembali.', 'tombol' => $p['status'] === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan', 'aman' => $p['status'] !== 'Aktif']) ?>
+                                        <?php if (!HAPUS_PERMANEN_TERSEDIA): ?>
+                                            <button type="button" class="tombol-ikon tombol-ikon-kecil" aria-disabled="true" aria-label="Hapus <?= e($p['nama']) ?> tidak tersedia; nonaktifkan akun." title="Hapus permanen akun belum diaktifkan agar riwayatnya tetap utuh. Gunakan Nonaktifkan akun."><?= ikon('trash-2', 16) ?></button>
+                                        <?php else: ?>
+                                            <?= tombol_konfirmasi(['label' => 'Hapus ' . $p['nama'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_pengguna', 'id' => $p['id'], 'judul' => 'Hapus akun permanen?', 'pesan' => 'Akun ' . $p['nama'] . ' (@' . $p['username'] . ') dihapus permanen dan tidak bisa dikembalikan. Akun yang sudah dipakai di proyek, serah terima, insiden, atau riwayat akan ditolak — nonaktifkan saja.', 'tombol' => 'Hapus permanen']) ?>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
 </section>
 <?php require ROOT . '/partials/modal_pengguna.php'; ?>
 <?php require ROOT . '/includes/layout_foot.php'; ?>

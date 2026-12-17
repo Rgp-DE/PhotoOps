@@ -35,67 +35,67 @@ $input_jam = function (string $nama): string {
 <input type="hidden" name="aksi" value="simpan_proyek">
 <input type="hidden" name="id" value="<?= e(lama('id')) ?>">
 <div class="bidang">
-<label for="proyek-nama">Nama proyek</label>
-<input id="proyek-nama" name="nama" type="text" maxlength="80" value="<?= e(lama('nama')) ?>" placeholder="Contoh: Wedding Arunika & Dimas"<?= attr_galat('nama') ?>>
-<?= pesan_galat('nama') ?>
+    <label for="proyek-nama">Nama proyek</label>
+    <input id="proyek-nama" name="nama" type="text" maxlength="80" value="<?= e(lama('nama')) ?>" placeholder="Contoh: Wedding Arunika & Dimas"<?= attr_galat('nama') ?>>
+    <?= pesan_galat('nama') ?>
 </div>
 <div class="baris-bidang">
-<div class="bidang">
-<label for="proyek-klien">Klien</label>
-<input id="proyek-klien" name="klien" type="text" maxlength="80" value="<?= e(lama('klien')) ?>"<?= attr_galat('klien') ?>>
-<?= pesan_galat('klien') ?>
-</div>
-<div class="bidang">
-<label for="proyek-lokasi">Lokasi</label>
-<input id="proyek-lokasi" name="lokasi" type="text" maxlength="80" value="<?= e(lama('lokasi')) ?>"<?= attr_galat('lokasi') ?>>
-<?= pesan_galat('lokasi') ?>
-</div>
-</div>
-<div class="baris-bidang">
-<div class="bidang">
-<label for="proyek-mulai">Mulai acara</label>
-<div class="input-waktu">
-<input id="proyek-mulai" name="mulai_tanggal" type="date" min="<?= e($min_mulai) ?>" value="<?= e(lama('mulai_tanggal')) ?>" data-jadwal-mulai<?= attr_galat('mulai') ?>>
-<?= $input_jam('mulai') ?>
-</div>
-<p class="petunjuk">Tanggal mulai minimal besok. Kolom jam format 24 jam (00:00–23:59).</p>
-<?= pesan_galat('mulai') ?>
-</div>
-<div class="bidang">
-<label for="proyek-selesai">Selesai acara</label>
-<div class="input-waktu">
-<input id="proyek-selesai" name="selesai_tanggal" type="date" min="<?= e($min_mulai) ?>" value="<?= e(lama('selesai_tanggal')) ?>" data-jadwal-setelah<?= attr_galat('selesai') ?>>
-<?= $input_jam('selesai') ?>
-</div>
-<?= pesan_galat('selesai') ?>
-</div>
+    <div class="bidang">
+        <label for="proyek-klien">Klien</label>
+        <input id="proyek-klien" name="klien" type="text" maxlength="80" value="<?= e(lama('klien')) ?>"<?= attr_galat('klien') ?>>
+        <?= pesan_galat('klien') ?>
+    </div>
+    <div class="bidang">
+        <label for="proyek-lokasi">Lokasi</label>
+        <input id="proyek-lokasi" name="lokasi" type="text" maxlength="80" value="<?= e(lama('lokasi')) ?>"<?= attr_galat('lokasi') ?>>
+        <?= pesan_galat('lokasi') ?>
+    </div>
 </div>
 <div class="baris-bidang">
-<div class="bidang">
-<label for="proyek-deadline">Batas persiapan barang</label>
-<output id="proyek-deadline" class="nilai-baca" data-deadline-otomatis data-jam="<?= e(JAM_DEADLINE_PERSIAPAN) ?>"><?= e($deadline_tampil) ?></output>
-<p class="petunjuk">Ditentukan otomatis berdasarkan H-1 tanggal mulai acara.</p>
-<span hidden data-isi-teks="_mulai_tersimpan"><?= e(lama('_mulai_tersimpan')) ?></span>
-<span hidden data-isi-teks="_deadline_tersimpan"><?= e(lama('_deadline_tersimpan')) ?></span>
+    <div class="bidang">
+        <label for="proyek-mulai">Mulai acara</label>
+        <div class="input-waktu">
+            <input id="proyek-mulai" name="mulai_tanggal" type="date" min="<?= e($min_mulai) ?>" value="<?= e(lama('mulai_tanggal')) ?>" data-jadwal-mulai<?= attr_galat('mulai') ?>>
+            <?= $input_jam('mulai') ?>
+        </div>
+        <p class="petunjuk">Tanggal mulai minimal besok. Kolom jam format 24 jam (00:00–23:59).</p>
+        <?= pesan_galat('mulai') ?>
+    </div>
+    <div class="bidang">
+        <label for="proyek-selesai">Selesai acara</label>
+        <div class="input-waktu">
+            <input id="proyek-selesai" name="selesai_tanggal" type="date" min="<?= e($min_mulai) ?>" value="<?= e(lama('selesai_tanggal')) ?>" data-jadwal-setelah<?= attr_galat('selesai') ?>>
+            <?= $input_jam('selesai') ?>
+        </div>
+        <?= pesan_galat('selesai') ?>
+    </div>
+</div>
+<div class="baris-bidang">
+    <div class="bidang">
+        <label for="proyek-deadline">Batas persiapan barang</label>
+        <output id="proyek-deadline" class="nilai-baca" data-deadline-otomatis data-jam="<?= e(JAM_DEADLINE_PERSIAPAN) ?>"><?= e($deadline_tampil) ?></output>
+        <p class="petunjuk">Ditentukan otomatis berdasarkan H-1 tanggal mulai acara.</p>
+        <span hidden data-isi-teks="_mulai_tersimpan"><?= e(lama('_mulai_tersimpan')) ?></span>
+        <span hidden data-isi-teks="_deadline_tersimpan"><?= e(lama('_deadline_tersimpan')) ?></span>
+    </div>
+    <div class="bidang">
+        <label for="proyek-pic">PIC proyek</label>
+        <select id="proyek-pic" name="pic_id"<?= attr_galat('pic_id') ?>>
+            <?= opsi(opsi_kru(), lama('pic_id'), 'Pilih PIC') ?>
+        </select>
+        <?= pesan_galat('pic_id') ?>
+    </div>
 </div>
 <div class="bidang">
-<label for="proyek-pic">PIC proyek</label>
-<select id="proyek-pic" name="pic_id"<?= attr_galat('pic_id') ?>>
-<?= opsi(opsi_kru(), lama('pic_id'), 'Pilih PIC') ?>
-</select>
-<?= pesan_galat('pic_id') ?>
-</div>
-</div>
-<div class="bidang">
-<label for="proyek-status">Status</label>
-<select id="proyek-status" name="status" data-bawaan="Dijadwalkan"<?= attr_galat('status') ?>>
-<?= opsi(array_combine(daftar_status_proyek(), daftar_status_proyek()), lama('status', 'Dijadwalkan')) ?>
-</select>
-<?= pesan_galat('status') ?>
+    <label for="proyek-status">Status</label>
+    <select id="proyek-status" name="status" data-bawaan="Dijadwalkan"<?= attr_galat('status') ?>>
+        <?= opsi(array_combine(daftar_status_proyek(), daftar_status_proyek()), lama('status', 'Dijadwalkan')) ?>
+    </select>
+    <?= pesan_galat('status') ?>
 </div>
 <div class="bidang">
-<label for="proyek-catatan">Catatan <span class="redup">(opsional)</span></label>
-<textarea id="proyek-catatan" name="catatan" maxlength="300"<?= attr_galat('catatan') ?>><?= e(lama('catatan')) ?></textarea>
-<?= pesan_galat('catatan') ?>
+    <label for="proyek-catatan">Catatan <span class="redup">(opsional)</span></label>
+    <textarea id="proyek-catatan" name="catatan" maxlength="300"<?= attr_galat('catatan') ?>><?= e(lama('catatan')) ?></textarea>
+    <?= pesan_galat('catatan') ?>
 </div>
 <?= dialog_tutup('Simpan proyek') ?>

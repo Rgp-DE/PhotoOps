@@ -276,7 +276,7 @@ echo "Database uji: {$k['dbname']}\n\n== A. Inventaris Studio\n";
 // A1 daftar unit dari PostgreSQL
 $h = minta('browserA', PI, $P);
 cek('A01 halaman Perlengkapan tampil tanpa galat (Petugas)', bersih($h) && str_contains($h['html'], 'CAM-001') && str_contains($h['html'], 'MEM-004'));
-cek('A02 KPI total unit dan kategori dibaca dari PostgreSQL', (bool) preg_match('/Total unit<\/p><p class="kpi-angka">23<\/p><p class="kpi-ket">5 kategori/', $h['html']));
+cek('A02 KPI total unit dan kategori dibaca dari PostgreSQL', (bool) preg_match('/Total unit<\/p>\s*<p class="kpi-angka">23<\/p>\s*<p class="kpi-ket">5 kategori/', $h['html']));
 $sebelum_riwayat = (int) satu("SELECT COUNT(*) FROM riwayat_aktivitas WHERE aksi = 'Perlengkapan'");
 
 // A2 tambah unit

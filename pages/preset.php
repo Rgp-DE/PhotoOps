@@ -102,85 +102,93 @@ judul_halaman(
 );
 ?>
 <?php if (!$daftar): ?>
-<section class="kartu"><?= kosong('Belum ada preset', 'Buat preset pertama untuk jenis acara yang sering ditangani studio.') ?></section>
+    <section class="kartu"><?= kosong('Belum ada preset', 'Buat preset pertama untuk jenis acara yang sering ditangani studio.') ?></section>
 <?php else: ?>
-<div class="grid-samping">
-<nav class="kartu daftar-pilih" aria-label="Daftar preset">
-<?php foreach ($daftar as $p): ?>
-<?php $item = item_preset($p['id']); $aktif = $terpilih && (int) $terpilih['id'] === (int) $p['id']; ?>
-<a href="<?= e(url('pages/preset.php?id=' . $p['id'])) ?>" class="pilih<?= $aktif ? ' aktif' : '' ?>"<?= $aktif ? ' aria-current="true"' : '' ?>>
-<span class="daftar-judul"><?= e($p['nama']) ?></span>
-<span class="daftar-sub"><?= count($item) ?> model · <?= array_sum(array_column($item, 'jumlah')) ?> unit</span>
-</a>
-<?php endforeach; ?>
-</nav>
+    <div class="grid-samping">
+        <nav class="kartu daftar-pilih" aria-label="Daftar preset">
+            <?php foreach ($daftar as $p): ?>
+                <?php $item = item_preset($p['id']); $aktif = $terpilih && (int) $terpilih['id'] === (int) $p['id']; ?>
+                <a href="<?= e(url('pages/preset.php?id=' . $p['id'])) ?>" class="pilih<?= $aktif ? ' aktif' : '' ?>"<?= $aktif ? ' aria-current="true"' : '' ?>>
+                    <span class="daftar-judul"><?= e($p['nama']) ?></span>
+                    <span class="daftar-sub"><?= count($item) ?> model · <?= array_sum(array_column($item, 'jumlah')) ?> unit</span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
 
-<?php if ($terpilih): ?>
-<?php $item = item_preset($terpilih['id']); $perlu_rental = 0; $kurang = 0; ?>
-<section class="kartu">
-<div class="kartu-kepala">
-<div>
-<h2><?= e($terpilih['nama']) ?></h2>
-<p><?= $terpilih['deskripsi'] !== '' ? e($terpilih['deskripsi']) . ' · ' : '' ?>Diubah <?= e(tgl($terpilih['diubah_pada'], 'singkat_jam')) ?> · dibuat <?= e(nama_pengguna($terpilih['dibuat_oleh'])) ?></p>
-</div>
-<?php if ($kelola): ?>
-<div class="aksi-baris">
-<?= tombol_modal('dialog-item-preset', 'Tambah item', ['_judul' => 'Tambah item'], 'plus', 'btn btn-kecil') ?>
-<?= tombol_ikon_modal('dialog-preset', 'Ubah preset', ['id' => $terpilih['id'], 'nama' => $terpilih['nama'], 'deskripsi' => $terpilih['deskripsi'], '_judul' => 'Ubah preset'], 'pencil') ?>
-<?= tombol_konfirmasi(['label' => 'Hapus preset', 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_preset', 'id' => $terpilih['id'], 'judul' => 'Hapus preset ' . $terpilih['nama'] . '?', 'pesan' => 'Kebutuhan proyek yang dulu diisi dari preset ini tidak ikut terhapus.', 'tombol' => 'Hapus preset']) ?>
-</div>
-<?php endif; ?>
-</div>
-<?php if (!$item): ?>
-<?= kosong('Preset masih kosong', $kelola ? 'Tambahkan model barang beserta jumlahnya.' : 'Belum ada item di preset ini.') ?>
-<?php else: ?>
-<div class="tabel-wrap">
-<table class="tabel tabel-kartu">
-<thead><tr><th>Model</th><th>Kategori</th><th class="angka">Jumlah</th><th>Stok studio</th><?= $kelola ? '<th><span class="sr">Aksi</span></th>' : '' ?></tr></thead>
-<tbody>
-<?php foreach ($item as $d): ?>
-<?php
-$s = $stok[$d['nama_perlengkapan']] ?? null;
-if (!$s) {
-    $perlu_rental++;
-} elseif ($s['tersedia'] < $d['jumlah']) {
-    $kurang++;
-}
-?>
-<tr>
-<td data-label="Model"><strong><?= e($d['nama_perlengkapan']) ?></strong></td>
-<td data-label="Kategori"><?= e(nama_kategori($d['kategori_id'])) ?></td>
-<td data-label="Jumlah" class="angka"><?= (int) $d['jumlah'] ?></td>
-<td data-label="Stok studio">
-<?php if (!$s): ?>
-<?= badge('Menunggu', 'Tidak ada · perlu rental') ?>
-<?php else: ?>
-<?= badge($s['tersedia'] >= $d['jumlah'] ? 'Tersedia' : 'Sebagian', $s['tersedia'] . ' dari ' . $s['total'] . ' unit tersedia') ?>
-<?php endif; ?>
-</td>
-<?php if ($kelola): ?>
-<td class="kolom-aksi">
-<div class="aksi-baris">
-<?= tombol_ikon_modal('dialog-item-preset', 'Ubah ' . $d['nama_perlengkapan'], ['id' => $d['id'], 'nama_perlengkapan' => $d['nama_perlengkapan'], 'kategori_id' => $d['kategori_id'], 'jumlah' => $d['jumlah'], '_judul' => 'Ubah item'], 'pencil') ?>
-<?= tombol_konfirmasi(['label' => 'Hapus ' . $d['nama_perlengkapan'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_item', 'id' => $d['id'], 'judul' => 'Hapus item?', 'pesan' => $d['nama_perlengkapan'] . ' × ' . $d['jumlah'] . ' dihapus dari ' . $terpilih['nama'] . '.', 'tombol' => 'Hapus']) ?>
-</div>
-</td>
-<?php endif; ?>
-</tr>
-<?php endforeach; ?>
-</tbody>
-</table>
-</div>
-<div class="kartu-kaki">
-<p class="kecil redup">Total <?= array_sum(array_column($item, 'jumlah')) ?> unit dari <?= count($item) ?> model. Stok dihitung dari unit yang tersedia hari ini, belum memperhitungkan jadwal proyek lain.</p>
-<?php if ($perlu_rental || $kurang): ?>
-<p class="kecil teks-kuning"><?= $perlu_rental ? $perlu_rental . ' model perlu rental' : '' ?><?= $perlu_rental && $kurang ? ' · ' : '' ?><?= $kurang ? $kurang . ' model stoknya kurang' : '' ?></p>
-<?php endif; ?>
-</div>
-<?php endif; ?>
-</section>
-<?php endif; ?>
-</div>
+        <?php if ($terpilih): ?>
+            <?php $item = item_preset($terpilih['id']); $perlu_rental = 0; $kurang = 0; ?>
+            <section class="kartu">
+                <div class="kartu-kepala">
+                    <div>
+                        <h2><?= e($terpilih['nama']) ?></h2>
+                        <p><?= $terpilih['deskripsi'] !== '' ? e($terpilih['deskripsi']) . ' · ' : '' ?>Diubah <?= e(tgl($terpilih['diubah_pada'], 'singkat_jam')) ?> · dibuat <?= e(nama_pengguna($terpilih['dibuat_oleh'])) ?></p>
+                    </div>
+                    <?php if ($kelola): ?>
+                        <div class="aksi-baris">
+                            <?= tombol_modal('dialog-item-preset', 'Tambah item', ['_judul' => 'Tambah item'], 'plus', 'btn btn-kecil') ?>
+                            <?= tombol_ikon_modal('dialog-preset', 'Ubah preset', ['id' => $terpilih['id'], 'nama' => $terpilih['nama'], 'deskripsi' => $terpilih['deskripsi'], '_judul' => 'Ubah preset'], 'pencil') ?>
+                            <?= tombol_konfirmasi(['label' => 'Hapus preset', 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_preset', 'id' => $terpilih['id'], 'judul' => 'Hapus preset ' . $terpilih['nama'] . '?', 'pesan' => 'Kebutuhan proyek yang dulu diisi dari preset ini tidak ikut terhapus.', 'tombol' => 'Hapus preset']) ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <?php if (!$item): ?>
+                    <?= kosong('Preset masih kosong', $kelola ? 'Tambahkan model barang beserta jumlahnya.' : 'Belum ada item di preset ini.') ?>
+                <?php else: ?>
+                    <div class="tabel-wrap">
+                        <table class="tabel tabel-kartu">
+                            <thead>
+                                <tr>
+                                    <th>Model</th>
+                                    <th>Kategori</th>
+                                    <th class="angka">Jumlah</th>
+                                    <th>Stok studio</th>
+                                    <?= $kelola ? '<th><span class="sr">Aksi</span></th>' : '' ?>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($item as $d): ?>
+                                    <?php
+                                    $s = $stok[$d['nama_perlengkapan']] ?? null;
+                                    if (!$s) {
+                                        $perlu_rental++;
+                                    } elseif ($s['tersedia'] < $d['jumlah']) {
+                                        $kurang++;
+                                    }
+                                    ?>
+                                    <tr>
+                                        <td data-label="Model"><strong><?= e($d['nama_perlengkapan']) ?></strong></td>
+                                        <td data-label="Kategori"><?= e(nama_kategori($d['kategori_id'])) ?></td>
+                                        <td data-label="Jumlah" class="angka"><?= (int) $d['jumlah'] ?></td>
+                                        <td data-label="Stok studio">
+                                            <?php if (!$s): ?>
+                                                <?= badge('Menunggu', 'Tidak ada · perlu rental') ?>
+                                            <?php else: ?>
+                                                <?= badge($s['tersedia'] >= $d['jumlah'] ? 'Tersedia' : 'Sebagian', $s['tersedia'] . ' dari ' . $s['total'] . ' unit tersedia') ?>
+                                            <?php endif; ?>
+                                        </td>
+                                        <?php if ($kelola): ?>
+                                            <td class="kolom-aksi">
+                                                <div class="aksi-baris">
+                                                    <?= tombol_ikon_modal('dialog-item-preset', 'Ubah ' . $d['nama_perlengkapan'], ['id' => $d['id'], 'nama_perlengkapan' => $d['nama_perlengkapan'], 'kategori_id' => $d['kategori_id'], 'jumlah' => $d['jumlah'], '_judul' => 'Ubah item'], 'pencil') ?>
+                                                    <?= tombol_konfirmasi(['label' => 'Hapus ' . $d['nama_perlengkapan'], 'ikon' => 'trash-2', 'hanya_ikon' => true, 'aksi' => 'hapus_item', 'id' => $d['id'], 'judul' => 'Hapus item?', 'pesan' => $d['nama_perlengkapan'] . ' × ' . $d['jumlah'] . ' dihapus dari ' . $terpilih['nama'] . '.', 'tombol' => 'Hapus']) ?>
+                                                </div>
+                                            </td>
+                                        <?php endif; ?>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="kartu-kaki">
+                        <p class="kecil redup">Total <?= array_sum(array_column($item, 'jumlah')) ?> unit dari <?= count($item) ?> model. Stok dihitung dari unit yang tersedia hari ini, belum memperhitungkan jadwal proyek lain.</p>
+                        <?php if ($perlu_rental || $kurang): ?>
+                            <p class="kecil teks-kuning"><?= $perlu_rental ? $perlu_rental . ' model perlu rental' : '' ?><?= $perlu_rental && $kurang ? ' · ' : '' ?><?= $kurang ? $kurang . ' model stoknya kurang' : '' ?></p>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
+    </div>
 <?php endif; ?>
 <?php if ($kelola) {
     require ROOT . '/partials/modal_preset.php';

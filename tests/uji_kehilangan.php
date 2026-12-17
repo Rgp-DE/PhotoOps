@@ -320,7 +320,7 @@ function baris_unit(string $kode, array $saring = []): string
 {
     global $P;
     $h = minta('admin', SA, $P, ['tab' => 'unit'] + $saring);
-    return preg_match('/<tr>\s*<td data-label="Unit"><strong>' . preg_quote($kode, '/') . '<\/strong>.*?<\/tr>/s', $h['html'], $m) ? $m[0] : '';
+    return preg_match('/<tr>\s*<td data-label="Unit">\s*<strong>' . preg_quote($kode, '/') . '<\/strong>.*?<\/tr>/s', $h['html'], $m) ? $m[0] : '';
 }
 
 function siapkan_proyek_uji(int $pid): void
